@@ -63,8 +63,10 @@ for filename in json_files:
     # "registry_people" is a dictionary like:
     # { "SC Ganguly": "abcd1234...", "BB McCullum": "efgh5678..." }
     # We loop through it and add each player to our master dictionary.
-    for player_name, player_id in registry_people.items():
-        all_players[player_id] = player_name
+    # The registry also lists officials, so take only names in the team lists.
+    for names in data["info"].get("players", {}).values():
+        for player_name in names:
+            all_players[registry_people[player_name]] = player_name
 
 # Now we build the final list of rows to write to the CSV, one row
 # per unique player we collected.

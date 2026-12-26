@@ -7,6 +7,10 @@
 import json  # built-in module used to read and parse JSON files
 import os    # built-in module used to work with file paths and folders
 import csv   # built-in module used to write data out in CSV format
+import sys   # used to import the shared reading rules
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cricsheet import iter_deliveries  # noqa: E402
 
 # This is the folder where all our match JSON files live.
 # We build this path based on WHERE THIS SCRIPT FILE ITSELF is located,
@@ -82,79 +86,20 @@ for filename in json_files:
     # Match ID comes from the filename, not from inside the JSON.
     match_id = os.path.splitext(filename)[0]
 
-    # Get the list of innings for this match. If "innings" is missing
-    # entirely, treat it as an empty list so the loop below just does
-    # nothing for this file.
-    innings_list = data.get("innings", [])
-
-    # Loop through each innings in this match. enumerate() gives us both
-    # the position (starting at 0) and the innings data itself, so we
-    # add 1 to get a human-friendly innings number (1, 2, ...).
-    for innings_index, innings in enumerate(innings_list):
-        innings_number = innings_index + 1
-
-        # Get the list of overs bowled in this innings.
-        overs_list = innings.get("overs", [])
-
-        # Loop through every over in this innings.
-        for over_data in overs_list:
-
-            # The over number, e.g. 0, 1, 2, ...
-            over_number = over_data.get("over", "")
-
-            # Get the list of deliveries (balls) bowled in this over.
-            deliveries_list = over_data.get("deliveries", [])
-
-            # Loop through every single delivery (ball) in this over.
-            for delivery in deliveries_list:
-
-                # Not every ball has extras. The "extras" key only
-                # exists on the delivery when something unusual (wide,
-                # no-ball, bye, etc) happened, so if it's missing we
-                # skip straight to the next delivery - per the "skip
-                # deliveries without extras" rule.
-                if "extras" not in delivery:
-                    continue
-
-                # We use try/except here so that if "actual_delivery"
-                # is missing or shaped unexpectedly, we skip just this
-                # delivery's extras instead of crashing the script.
-                try:
-                    # "actual_delivery" looks like "0.1", "0.2", etc.
-                    # The part after the dot is the ball number within
-                    # the over.
-                    actual_delivery = delivery["actual_delivery"]
-                    ball_number = actual_delivery.split(".")[1]
-                except (KeyError, IndexError):
-                    # A required field was missing on this delivery -
-                    # skip its extras safely and keep going.
-                    continue
-
-                extras_dict = delivery["extras"]
-
-                # A single delivery's "extras" dictionary can contain
-                # MORE THAN ONE extra type at once (for example, a wide
-                # that also went for a bye). So we check each of our
-                # five known extra types individually, and create a
-                # SEPARATE row for each one that is actually present.
-                for extra_type in extra_type_names:
-
-                    if extra_type in extras_dict:
-                        extra_runs = extras_dict[extra_type]
-
-                        # Build and store the row for this extra.
-                        extra_row = {
-                            "Match ID": match_id,
-                            "Innings Number": innings_number,
-                            "Over": over_number,
-                            "Ball Number": ball_number,
-                            "Extra Type": extra_type,
-                            "Extra Runs": extra_runs,
-                        }
-                        all_extra_rows.append(extra_row)
-
-                        # Increase our success counter by 1 for each extra.
-                        success_count = success_count + 1
+    for innings_number, over_number, sequence, ball_number, innings, delivery in iter_deliveries(data):
+        extras_dict = delivery.get("extras", {})
+        # One row per extra type: a no-ball can also carry byes.
+        for extra_type in extra_type_names:
+            if extra_type in extras_dict:
+                all_extra_rows.append({
+                    "Match ID": match_id,
+                    "Innings Number": innings_number,
+                    "Over": over_number,
+                    "Ball Number": ball_number,
+                    "Extra Type": extra_type,
+                    "Extra Runs": extras_dict[extra_type],
+                })
+                success_count = success_count + 1
 
 # Now we write all the collected extra rows into our output CSV file.
 # newline="" is recommended when writing CSVs to avoid extra blank lines.

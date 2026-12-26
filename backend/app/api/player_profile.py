@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.cricket import BOWLER_WICKETS, REGULAR_INNINGS
 from app.db.database import get_db
 
 router = APIRouter(tags=["Player Profile"])
@@ -20,7 +21,7 @@ def get_player(player_id: str, db: Session = Depends(get_db)):
         ps.strike_rate
     FROM players p
     LEFT JOIN player_stats ps
-        ON p.player_name = ps.batter
+        ON p.player_id = ps.player_id
     WHERE p.player_id = :player_id
 """)
 
@@ -48,7 +49,7 @@ def compare_players(
             ps.strike_rate
         FROM players p
         LEFT JOIN player_stats ps
-            ON p.player_name = ps.batter
+            ON p.player_id = ps.player_id
         WHERE p.player_id = :player1
         OR p.player_id = :player2
     """)
@@ -128,6 +129,9 @@ def get_player_career(
         }
     ).mappings().first()
 
+    if result is None:
+        raise HTTPException(status_code=404, detail="No statistics for this player")
+
     return result
 
 @router.get("/players/{player_id}/recent-innings")
@@ -137,15 +141,16 @@ def get_recent_innings(
 ):
     query = text("""
         SELECT
-            season,
-            opponent,
-            runs,
-            balls_faced,
-            strike_rate,
-            out
-        FROM player_match_stats
-        WHERE player_id = :player_id
-        ORDER BY match_id DESC
+            pms.season,
+            pms.opponent,
+            pms.runs,
+            pms.balls_faced,
+            pms.strike_rate,
+            pms.out
+        FROM player_match_stats pms
+        JOIN matches m ON m.match_id = pms.match_id
+        WHERE pms.player_id = :player_id
+        ORDER BY m.match_date DESC, pms.match_id DESC
         LIMIT 10
     """)
 
@@ -165,12 +170,13 @@ def get_career_progression(
 ):
     query = text("""
         SELECT
-            match_id,
-            season,
-            runs
-        FROM player_match_stats
-        WHERE player_id = :player_id
-        ORDER BY match_id
+            pms.match_id,
+            pms.season,
+            pms.runs
+        FROM player_match_stats pms
+        JOIN matches m ON m.match_id = pms.match_id
+        WHERE pms.player_id = :player_id
+        ORDER BY m.match_date, pms.match_id
     """)
 
     result = db.execute(
@@ -193,11 +199,12 @@ def get_opponent_stats(
                 ta.canonical_name,
                 pms.opponent
             ) AS opponent,
-            COUNT(*) AS matches,
+            COUNT(*) AS innings,
             SUM(pms.runs) AS runs,
 
             ROUND(
-                AVG(pms.runs),
+                SUM(pms.runs)::numeric /
+                NULLIF(COUNT(*) FILTER (WHERE pms.out), 0),
                 2
             ) AS average,
 
@@ -247,14 +254,15 @@ def get_season_stats(
 
             season,
 
-            COUNT(*) AS matches,
+            COUNT(*) AS innings,
 
             SUM(runs) AS runs,
 
             MAX(runs) AS highest_score,
 
             ROUND(
-                AVG(runs),
+                SUM(runs)::numeric /
+                NULLIF(COUNT(*) FILTER (WHERE "out"), 0),
                 2
             ) AS average,
 
@@ -309,14 +317,15 @@ def get_venue_stats(
                 player_match_stats.venue
             ) AS venue,
 
-            COUNT(*) AS matches,
+            COUNT(*) AS innings,
 
             SUM(runs) AS runs,
 
             MAX(runs) AS highest_score,
 
             ROUND(
-                AVG(runs),
+                SUM(runs)::numeric /
+                NULLIF(COUNT(*) FILTER (WHERE "out"), 0),
                 2
             ) AS average,
 
@@ -362,82 +371,60 @@ def get_vs_bowler(
     bowler: str,
     db: Session = Depends(get_db),
 ):
-    query = text("""
+    # Spellings differ between seasons and two people can share a name,
+    # so resolve the bowler to one player ID first.
+    bowler_ids = db.execute(
+        text("""
+            SELECT DISTINCT player_id FROM match_squads
+            WHERE player_id = :bowler OR player_name = :bowler
+        """),
+        {"bowler": bowler},
+    ).scalars().all()
+    if not bowler_ids:
+        raise HTTPException(status_code=404, detail="Bowler not found")
+    if len(bowler_ids) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Several players have this name; pass a player ID",
+                    "player_ids": sorted(bowler_ids)},
+        )
+
+    query = text(f"""
+        WITH faced AS (
+            SELECT
+                COUNT(*) FILTER (WHERE d.wides = 0) AS balls,
+                COALESCE(SUM(d.batter_runs), 0) AS runs,
+                COUNT(*) FILTER (WHERE d.batter_runs = 4 AND NOT d.non_boundary) AS fours,
+                COUNT(*) FILTER (WHERE d.batter_runs = 6 AND NOT d.non_boundary) AS sixes
+            FROM deliveries d
+            JOIN match_squads ms
+              ON d.match_id = ms.match_id AND d.batter = ms.player_name
+            JOIN match_squads bw
+              ON d.match_id = bw.match_id AND d.bowler = bw.player_name
+            WHERE ms.player_id = :player_id
+              AND bw.player_id = :bowler_id
+              AND d.innings_number <= {REGULAR_INNINGS}
+        ),
+        dismissed AS (
+            SELECT COUNT(*) AS dismissals
+            FROM wickets w
+            JOIN match_squads ms
+              ON w.match_id = ms.match_id AND w.batter_out = ms.player_name
+            JOIN match_squads bw
+              ON w.match_id = bw.match_id AND w.bowler = bw.player_name
+            WHERE ms.player_id = :player_id
+              AND bw.player_id = :bowler_id
+              AND w.innings_number <= {REGULAR_INNINGS}
+              AND w.kind_of_wicket IN {BOWLER_WICKETS}
+        )
         SELECT
-
             :bowler AS bowler,
-
-            COUNT(*) FILTER (
-                WHERE d.wides = 0
-            ) AS balls,
-
-            SUM(d.batter_runs) AS runs,
-
-            COUNT(*) FILTER (
-                WHERE d.batter_runs = 4
-            ) AS fours,
-
-            COUNT(*) FILTER (
-                WHERE d.batter_runs = 6
-            ) AS sixes,
-
-            (
-                SELECT COUNT(*)
-                FROM wickets w
-                JOIN match_squads ms
-                    ON w.match_id = ms.match_id
-                    AND w.batter_out = ms.player_name
-                WHERE
-                    ms.player_id = :player_id
-                    AND w.bowler = :bowler
-            ) AS dismissals,
-            ROUND(
-                SUM(d.batter_runs)::numeric /
-                NULLIF(
-                    (
-                        SELECT COUNT(*)
-                        FROM wickets w
-                        JOIN match_squads ms
-                            ON w.match_id = ms.match_id
-                            AND w.batter_out = ms.player_name
-                        WHERE
-                            ms.player_id = :player_id
-                            AND w.bowler = :bowler
-                    ),
-                    0
-                ),
-                2
-            ) AS average,
-
-            ROUND(
-                (
-                    100.0 * SUM(d.batter_runs)::numeric
-                )
-                /
-                NULLIF(
-                    COUNT(*) FILTER (WHERE d.wides = 0),
-                    0
-                ),
-                2
-            ) AS strike_rate
-
-        FROM deliveries d
-
-        JOIN match_squads ms
-            ON d.match_id = ms.match_id
-            AND d.batter = ms.player_name
-
-        WHERE
-            ms.player_id = :player_id
-            AND d.bowler = :bowler;
+            balls, runs, fours, sixes, dismissals,
+            ROUND(runs::numeric / NULLIF(dismissals, 0), 2) AS average,
+            ROUND(100.0 * runs / NULLIF(balls, 0), 2) AS strike_rate
+        FROM faced CROSS JOIN dismissed
     """)
 
-    result = db.execute(
-        query,
-        {
-            "player_id": player_id,
-            "bowler": bowler,
-        },
+    return db.execute(
+        query, {"player_id": player_id, "bowler": bowler, "bowler_id": bowler_ids[0]}
     ).mappings().first()
-
-    return result

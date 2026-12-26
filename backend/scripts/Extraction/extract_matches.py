@@ -30,6 +30,7 @@ csv_headers = [
     "Toss Winner",
     "Toss Decision",
     "Match Winner",
+    "Match Date",
 ]
 
 # Get a list of every file in the input folder, then keep only the
@@ -85,7 +86,8 @@ for filename in json_files:
         # direct lookup, which would raise an error if the key is missing.
         outcome = data["info"].get("outcome", {})
 
-        match_winner = outcome.get("winner", "No Result")
+        # A tie decided by a Super Over is recorded under "eliminator".
+        match_winner = outcome.get("winner") or outcome.get("eliminator", "No Result")
 
         # If we reach this point, every required field was found successfully.
         # Build a dictionary for this match's row and add it to our list.
@@ -99,6 +101,7 @@ for filename in json_files:
             "Toss Winner": toss_winner,
             "Toss Decision": toss_decision,
             "Match Winner": match_winner,
+            "Match Date": data["info"]["dates"][0],
         }
         all_match_rows.append(match_row)
 

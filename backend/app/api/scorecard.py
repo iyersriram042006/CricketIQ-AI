@@ -1,80 +1,109 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.cricket import NOT_A_DISMISSAL, REGULAR_INNINGS
 from app.db.database import get_db
 
 router = APIRouter(tags=["Scorecard"])
 
 
+def overs_notation(legal_by_over: dict) -> str:
+    """Overs bowled, from {over_number: legal balls}; 19 overs and 5 balls is "19.5".
+
+    Every over before the last one is complete, even if the umpire miscounted it
+    and allowed 5 or 7 balls. Only the last over can be unfinished.
+    """
+    if not legal_by_over:
+        return "0.0"
+    last = max(legal_by_over)
+    balls = legal_by_over[last]
+    return f"{last + 1}.0" if balls >= 6 else f"{last}.{balls}"
+
+
 @router.get("/matches/{match_id}/scorecard")
 def scorecard(match_id: int, db: Session = Depends(get_db)):
+    params = {"id": match_id}
 
-    match = db.execute(
-        text("""
-            SELECT *
-            FROM matches
-            WHERE match_id = :id
-        """),
-        {"id": match_id},
-    ).mappings().first()
+    def rows(sql):
+        return [dict(r) for r in db.execute(text(sql), params).mappings()]
 
-    innings = db.execute(
-        text("""
-            SELECT
-                d.batting_team,
-                d.innings_number,
-                SUM(d.total_runs) AS runs,
-                COUNT(*) FILTER (WHERE d.wides = 0) / 6.0 AS overs,
-                COUNT(w.kind_of_wicket) AS wickets
-            FROM deliveries d
-            LEFT JOIN wickets w
-                ON d.match_id = w.match_id
-            AND d.innings_number = w.innings_number
-            AND d.over_number = w.over_number
-            AND d.ball_number = w.ball_number
-            WHERE d.match_id = :id
-            GROUP BY
-                d.batting_team,
-                d.innings_number
-            ORDER BY
-                d.innings_number
-        """),
-        {"id": match_id},
-    ).mappings().all()
+    match = rows("SELECT * FROM matches WHERE match_id = :id")
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found")
 
-    batting = db.execute(
-        text("""
-            SELECT
-                innings_number,
-                batter,
-                SUM(batter_runs) AS runs,
-                COUNT(*) FILTER (WHERE wides = 0) AS balls
-            FROM deliveries
-            WHERE match_id = :id
-            GROUP BY innings_number, batter
-            ORDER BY innings_number, runs DESC
-        """),
-        {"id": match_id},
-    ).mappings().all()
+    # Deliveries and wickets are aggregated separately. Joining them on ball
+    # number repeats rows, because wides and no-balls share a ball number.
+    totals = rows("""
+        SELECT batting_team, innings_number, SUM(total_runs) AS runs
+        FROM deliveries
+        WHERE match_id = :id
+        GROUP BY batting_team, innings_number
+        ORDER BY innings_number
+    """)
+    legal_balls = {}
+    for r in rows("""
+        WITH bowled AS (
+            SELECT innings_number, over_number,
+                   COUNT(*) FILTER (WHERE wides = 0) AS not_wide
+            FROM deliveries WHERE match_id = :id
+            GROUP BY innings_number, over_number
+        ),
+        no_balls AS (
+            SELECT innings_number, over_number, COUNT(*) AS n
+            FROM extras_breakdown
+            WHERE match_id = :id AND extra_type = 'noballs'
+            GROUP BY innings_number, over_number
+        )
+        SELECT b.innings_number, b.over_number, b.not_wide - COALESCE(n.n, 0) AS legal
+        FROM bowled b
+        LEFT JOIN no_balls n USING (innings_number, over_number)
+    """):
+        legal_balls.setdefault(r["innings_number"], {})[r["over_number"]] = r["legal"]
+    fallen = {r["innings_number"]: r["n"] for r in rows(f"""
+        SELECT innings_number, COUNT(*) AS n
+        FROM wickets
+        WHERE match_id = :id AND kind_of_wicket NOT IN {NOT_A_DISMISSAL}
+        GROUP BY innings_number
+    """)}
 
-    wickets = db.execute(
-        text("""
-            SELECT
-                innings_number,
-                batter_out,
-                bowler,
-                kind_of_wicket
-            FROM wickets
-            WHERE match_id = :id
-            ORDER BY innings_number
-        """),
-        {"id": match_id},
-    ).mappings().all()
+    innings = []
+    for t in totals:
+        number = t["innings_number"]
+        innings.append({
+            "batting_team": t["batting_team"],
+            "innings_number": number,
+            "runs": t["runs"],
+            "overs": overs_notation(legal_balls.get(number, {})),
+            "wickets": fallen.get(number, 0),
+            "super_over": number > REGULAR_INNINGS,
+        })
 
-    return {
-        "match": match,
-        "innings": innings,
-        "batting": batting,
-        "wickets": wickets,
-    }
+    # Includes batters who never faced a ball (non-strikers).
+    batting = rows("""
+        WITH seen AS (
+            SELECT innings_number, batter AS name FROM deliveries WHERE match_id = :id
+            UNION
+            SELECT innings_number, non_striker FROM deliveries WHERE match_id = :id
+            UNION
+            SELECT innings_number, batter_out FROM wickets WHERE match_id = :id
+        )
+        SELECT s.innings_number, s.name AS batter,
+               COALESCE(SUM(d.batter_runs), 0) AS runs,
+               COUNT(d.delivery_id) FILTER (WHERE d.wides = 0) AS balls
+        FROM seen s
+        LEFT JOIN deliveries d
+               ON d.match_id = :id AND d.innings_number = s.innings_number
+              AND d.batter = s.name
+        GROUP BY s.innings_number, s.name
+        ORDER BY s.innings_number, MIN(d.delivery_seq) NULLS LAST, s.name
+    """)
+
+    wickets = rows("""
+        SELECT innings_number, batter_out, bowler, kind_of_wicket
+        FROM wickets
+        WHERE match_id = :id
+        ORDER BY innings_number, wicket_id
+    """)
+
+    return {"match": match[0], "innings": innings, "batting": batting, "wickets": wickets}
