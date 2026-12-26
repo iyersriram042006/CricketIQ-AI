@@ -7,6 +7,7 @@ function MatchScorecard() {
   const { matchId } = useParams();
 
   const [scorecard, setScorecard] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     api
@@ -15,9 +16,18 @@ function MatchScorecard() {
         setScorecard(res.data);
       })
       .catch((err) => {
+        setFailed(true);
         console.error(err);
       });
   }, [matchId]);
+
+  if (failed) {
+    return (
+      <div className="text-2xl text-white">
+        Scorecard not available.
+      </div>
+    );
+  }
 
   if (!scorecard) {
     return (
@@ -62,7 +72,7 @@ function MatchScorecard() {
         >
 
           <h2 className="text-3xl font-bold">
-            {inning.batting_team}
+            {inning.batting_team}{inning.super_over && " (Super Over)"}
           </h2>
 
           <p className="mb-6 mt-2 text-xl text-slate-300">

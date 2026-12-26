@@ -3,15 +3,23 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.db.database import get_db
+from app.models.match_squad import MatchSquad
 from app.models.player import Player
 from app.schemas.player import PlayerResponse
 
 router = APIRouter()
 
 
+def _players_who_appeared(db: Session):
+    """The players table also holds officials; keep only people who played a match."""
+    return db.query(Player).filter(
+        db.query(MatchSquad).filter(MatchSquad.player_id == Player.player_id).exists()
+    )
+
+
 @router.get("/players", response_model=list[PlayerResponse])
 def get_players(db: Session = Depends(get_db)):
-    return db.query(Player).all()
+    return _players_who_appeared(db).all()
 
 
 from fastapi import Query
@@ -28,6 +36,7 @@ def search_players(
             player_name
         FROM players
         WHERE player_name ILIKE :search
+          AND EXISTS (SELECT 1 FROM match_squads s WHERE s.player_id = players.player_id)
         ORDER BY player_name
         LIMIT 10
     """)
@@ -43,7 +52,7 @@ def search_players(
 @router.get("/players/search/{name}", response_model=list[PlayerResponse])
 def search_player(name: str, db: Session = Depends(get_db)):
     players = (
-        db.query(Player)
+        _players_who_appeared(db)
         .filter(func.lower(Player.player_name).contains(name.lower()))
         .all()
     )

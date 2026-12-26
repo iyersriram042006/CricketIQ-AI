@@ -15,6 +15,7 @@ function PlayerProfile() {
   const { playerId } = useParams();
 
   const [career, setCareer] = useState(null);
+  const [careerError, setCareerError] = useState(false);
   const [recentInnings, setRecentInnings] = useState([]);
   const [progression, setProgression] = useState([]);
   const [opponents, setOpponents] = useState([]);
@@ -22,12 +23,16 @@ function PlayerProfile() {
   const [venues, setVenues] = useState([]);
 
   useEffect(() => {
+    setCareer(null);
+    setCareerError(false);
+
     api
       .get(`/players/${playerId}/career`)
       .then((res) => {
         setCareer(res.data);
       })
       .catch((err) => {
+        setCareerError(true);
         console.error(err);
       });
 
@@ -93,6 +98,14 @@ function PlayerProfile() {
 
   }, [playerId]);
 
+  if (careerError) {
+    return (
+      <div className="text-2xl text-white">
+        No statistics available for this player.
+      </div>
+    );
+  }
+
   if (!career) {
     return (
       <div className="text-2xl text-white">
@@ -146,7 +159,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.highest_score}
+              {career.highest_score ?? "–"}
             </p>
           </div>
 
@@ -156,7 +169,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.average}
+              {career.average ?? "–"}
             </p>
           </div>
 
@@ -166,7 +179,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.strike_rate}
+              {career.strike_rate ?? "–"}
             </p>
           </div>
 
@@ -212,7 +225,7 @@ function PlayerProfile() {
 
             <div className="rounded-lg bg-slate-700 p-4">
               <p className="text-slate-300">
-                🔥 30+ Scores
+                🔥 Scores 30–49
               </p>
 
               <p className="text-3xl font-bold">
@@ -288,14 +301,14 @@ function PlayerProfile() {
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">📈 Boundary %</p>
       <p className="text-3xl font-bold">
-        {career.boundary_percentage}%
+        {career.boundary_percentage ?? "–"}%
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">⚡ Balls / Boundary</p>
       <p className="text-3xl font-bold">
-        {career.balls_per_boundary}
+        {career.balls_per_boundary ?? "–"}
       </p>
     </div>
 
@@ -472,7 +485,7 @@ function PlayerProfile() {
                 </th>
 
                 <th className="text-right">
-                  Matches
+                  Innings
                 </th>
 
                 <th className="text-right">
@@ -505,7 +518,7 @@ function PlayerProfile() {
                   </td>
 
                   <td className="text-right">
-                    {team.matches}
+                    {team.innings}
                   </td>
 
                   <td className="text-right font-semibold">
@@ -513,7 +526,7 @@ function PlayerProfile() {
                   </td>
 
                   <td className="text-right">
-                    {team.average}
+                    {team.average ?? "–"}
                   </td>
 
                   <td className="text-right">
@@ -546,7 +559,7 @@ function PlayerProfile() {
         <tr className="border-b border-slate-700">
 
           <th className="py-3 text-left">Season</th>
-          <th className="text-right">Matches</th>
+          <th className="text-right">Innings</th>
           <th className="text-right">Runs</th>
           <th className="text-right">HS</th>
           <th className="text-right">Avg</th>
@@ -572,7 +585,7 @@ function PlayerProfile() {
             </td>
 
             <td className="text-right">
-              {season.matches}
+              {season.innings}
             </td>
 
             <td className="text-right font-bold">
@@ -584,7 +597,7 @@ function PlayerProfile() {
             </td>
 
             <td className="text-right">
-              {season.average}
+              {season.average ?? "–"}
             </td>
 
             <td className="text-right">
@@ -625,7 +638,7 @@ function PlayerProfile() {
         <tr className="border-b border-slate-700">
 
           <th className="py-3 text-left">Venue</th>
-          <th className="text-right">Matches</th>
+          <th className="text-right">Innings</th>
           <th className="text-right">Runs</th>
           <th className="text-right">HS</th>
           <th className="text-right">Avg</th>
@@ -645,10 +658,10 @@ function PlayerProfile() {
           >
 
             <td className="py-3">{venue.venue}</td>
-            <td className="text-right">{venue.matches}</td>
+            <td className="text-right">{venue.innings}</td>
             <td className="text-right">{venue.runs}</td>
             <td className="text-right">{venue.highest_score}</td>
-            <td className="text-right">{venue.average}</td>
+            <td className="text-right">{venue.average ?? "–"}</td>
             <td className="text-right">{venue.strike_rate}</td>
 
           </tr>

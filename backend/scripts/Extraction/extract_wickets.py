@@ -6,6 +6,10 @@
 import json  # built-in module used to read and parse JSON files
 import os    # built-in module used to work with file paths and folders
 import csv   # built-in module used to write data out in CSV format
+import sys   # used to import the shared reading rules
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cricsheet import iter_deliveries  # noqa: E402
 
 # This is the folder where all our match JSON files live.
 input_folder = "../data/raw/"
@@ -62,104 +66,21 @@ for filename in json_files:
     # Match ID comes from the filename, not from inside the JSON.
     match_id = os.path.splitext(filename)[0]
 
-    # Get the list of innings for this match. If "innings" is missing
-    # entirely, treat it as an empty list so the loop below just does nothing.
-    innings_list = data.get("innings", [])
-
-    # Loop through each innings in this match. enumerate() gives us both
-    # the position (starting at 0) and the innings data itself, so we
-    # add 1 to get a human-friendly innings number (1, 2, ...).
-    for innings_index, innings in enumerate(innings_list):
-        innings_number = innings_index + 1
-
-        # Which team is batting in this innings.
-        batting_team = innings.get("team", "")
-
-        # Get the list of overs bowled in this innings.
-        overs_list = innings.get("overs", [])
-
-        # Loop through every over in this innings.
-        for over_data in overs_list:
-
-            # The over number, e.g. 0, 1, 2, ...
-            over_number = over_data.get("over", "")
-
-            # Get the list of deliveries (balls) bowled in this over.
-            deliveries_list = over_data.get("deliveries", [])
-
-            # Loop through every single delivery (ball) in this over.
-            for delivery in deliveries_list:
-
-                # Not every ball has a wicket. The "wickets" key only
-                # exists on the delivery when someone got out on that
-                # ball, so if it's missing we skip straight to the next
-                # delivery - nothing to extract here.
-                if "wickets" not in delivery:
-                    continue
-
-                # We use try/except here so that if any required field
-                # (like "bowler" or "actual_delivery") is missing or
-                # shaped unexpectedly, we skip just this delivery's
-                # wickets instead of crashing the entire script.
-                try:
-                    bowler = delivery["bowler"]
-
-                    # "actual_delivery" looks like "0.1", "0.2", etc.
-                    # The part after the dot is the ball number within the over.
-                    actual_delivery = delivery["actual_delivery"]
-                    ball_number = actual_delivery.split(".")[1]
-
-                    # "wickets" is a LIST because, rarely, more than one
-                    # wicket can happen on the same ball (e.g. a batter is
-                    # out AND the non-striker is run out backing up). We
-                    # loop through every wicket entry so we don't miss any.
-                    for wicket in delivery["wickets"]:
-
-                        # Who got out, and how (caught, bowled, run out, etc).
-                        batter_out = wicket["player_out"]
-                        kind_of_wicket = wicket["kind"]
-
-                        # "fielders" is only present for dismissals that
-                        # involve a fielder (caught, run out, stumped).
-                        # Bowled/LBW/hit wicket/retired hurt/obstructing
-                        # the field usually have no fielders at all, so we
-                        # use .get() with an empty list as the default.
-                        fielders_list = wicket.get("fielders", [])
-
-                        # A dismissal can (rarely) involve more than one
-                        # fielder, e.g. a relay throw for a run out. We
-                        # join all their names together with a comma so
-                        # we don't lose any information, or leave this
-                        # blank if there were no fielders at all.
-                        fielder_names = [
-                            fielder.get("name", "") for fielder in fielders_list
-                        ]
-                        fielder = ", ".join(fielder_names)
-
-                        # Build a dictionary for this wicket's row.
-                        wicket_row = {
-                            "Match ID": match_id,
-                            "Innings Number": innings_number,
-                            "Batting Team": batting_team,
-                            "Over": over_number,
-                            "Ball Number": ball_number,
-                            "Batter Out": batter_out,
-                            "Bowler": bowler,
-                            "Fielder": fielder,
-                            "Kind of Wicket": kind_of_wicket,
-                        }
-                        all_wicket_rows.append(wicket_row)
-
-                        # Increase our success counter by 1 for each wicket.
-                        success_count = success_count + 1
-
-                except (KeyError, IndexError):
-                    # KeyError happens if a field like "player_out" or
-                    # "kind" is missing. IndexError happens if
-                    # "actual_delivery" has no dot in it.
-                    # Either way, we just skip this delivery's wickets
-                    # and keep going.
-                    continue
+    for innings_number, over_number, sequence, ball_number, innings, delivery in iter_deliveries(data):
+        for wicket in delivery.get("wickets", []):
+            fielders = [f.get("name", "") for f in wicket.get("fielders", [])]
+            all_wicket_rows.append({
+                "Match ID": match_id,
+                "Innings Number": innings_number,
+                "Batting Team": innings["team"],
+                "Over": over_number,
+                "Ball Number": ball_number,
+                "Batter Out": wicket["player_out"],
+                "Bowler": delivery["bowler"],
+                "Fielder": ", ".join(fielders),
+                "Kind of Wicket": wicket["kind"],
+            })
+            success_count = success_count + 1
 
 # Now we write all the collected wicket rows into our output CSV file.
 # newline="" is recommended when writing CSVs to avoid extra blank lines.

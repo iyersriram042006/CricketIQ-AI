@@ -11,10 +11,11 @@ router = APIRouter(prefix="/venue-analytics", tags=["Venue Analytics"])
 def top_venues(db: Session = Depends(get_db)):
     query = text("""
         SELECT
-            venue,
+            COALESCE(va.canonical_name, m.venue) AS venue,
             COUNT(*) AS matches
-        FROM matches
-        GROUP BY venue
+        FROM matches m
+        LEFT JOIN venue_aliases va ON va.original_name = m.venue
+        GROUP BY COALESCE(va.canonical_name, m.venue)
         ORDER BY matches DESC
         LIMIT 10
     """)

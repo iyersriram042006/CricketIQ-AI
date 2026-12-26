@@ -58,7 +58,7 @@ function TeamProfile() {
     );
   }
 
-  const losses = team.matches - team.wins;
+  const losses = team.matches - team.wins - team.no_results;
 
   return (
     <div className="text-white">
@@ -121,7 +121,7 @@ function TeamProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {team.win_percentage}%
+              {team.win_percentage ?? "–"}%
             </p>
           </div>
 
@@ -162,7 +162,9 @@ function TeamProfile() {
                 className={`flex h-12 w-12 items-center justify-center rounded-full text-lg font-bold text-white ${
                   match.result === "W"
                     ? "bg-green-600"
-                    : "bg-red-600"
+                    : match.result === "NR"
+                      ? "bg-slate-500"
+                      : "bg-red-600"
                 }`}
               >
                 {match.result}

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
+from app.core.cricket import BOWLER_WICKETS, REGULAR_INNINGS
 from app.db.database import get_db
 from app.models.team import Team
 from app.schemas.team import TeamResponse
@@ -67,19 +68,9 @@ def compare_teams(
         SELECT
             COUNT(*) AS matches,
 
-            SUM(
-                CASE
-                    WHEN ta3.canonical_name = :team1 THEN 1
-                    ELSE 0
-                END
-            ) AS team1_wins,
+            COUNT(*) FILTER (WHERE ta3.canonical_name = :team1) AS team1_wins,
 
-            SUM(
-                CASE
-                    WHEN ta3.canonical_name = :team2 THEN 1
-                    ELSE 0
-                END
-            ) AS team2_wins
+            COUNT(*) FILTER (WHERE ta3.canonical_name = :team2) AS team2_wins
 
         FROM matches m
 
@@ -142,9 +133,12 @@ def get_team(team_name: str, db: Session = Depends(get_db)):
                     ELSE 0
                 END
             ) /
-            COUNT(*),
+            NULLIF(COUNT(*) FILTER (WHERE t.match_winner <> 'No Result'), 0),
             2
         ) AS win_percentage,
+        COUNT(*) FILTER (
+            WHERE t.match_winner IS NULL OR t.match_winner = 'No Result'
+        ) AS no_results,
         (
             SELECT MAX(team_runs)
             FROM (
@@ -212,7 +206,7 @@ def get_team(team_name: str, db: Session = Depends(get_db)):
     ).mappings().first()
 
     if result is None:
-        return {"message": "Team not found"}
+        raise HTTPException(status_code=404, detail="Team not found")
 
     return result
 
@@ -223,25 +217,25 @@ def get_team(team_name: str, db: Session = Depends(get_db)):
 
 @router.get("/teams/{team_name}/stats")
 def get_team_stats(team_name: str, db: Session = Depends(get_db)):
-    query = text("""
+    query = text(f"""
         SELECT
-            d.batter,
+            p.player_name AS batter,
             SUM(d.batter_runs) AS runs
         FROM deliveries d
         JOIN team_aliases ta
             ON d.batting_team = ta.original_name
+        JOIN match_squads s
+            ON s.match_id = d.match_id AND s.player_name = d.batter
+        JOIN players p
+            ON p.player_id = s.player_id
         WHERE ta.canonical_name = :team_name
-        GROUP BY d.batter
+          AND d.innings_number <= {REGULAR_INNINGS}
+        GROUP BY p.player_id, p.player_name
         ORDER BY runs DESC
         LIMIT 5
     """)
 
-    result = db.execute(
-        query,
-        {"team_name": team_name},
-    ).mappings().all()
-
-    return result
+    return db.execute(query, {"team_name": team_name}).mappings().all()
 
 
 # ===========================
@@ -250,11 +244,17 @@ def get_team_stats(team_name: str, db: Session = Depends(get_db)):
 
 @router.get("/teams/{team_name}/bowlers")
 def get_team_bowlers(team_name: str, db: Session = Depends(get_db)):
-    query = text("""
+    query = text(f"""
         SELECT
-            w.bowler,
+            p.player_name AS bowler,
             COUNT(*) AS wickets
         FROM wickets w
+
+        JOIN match_squads s
+            ON s.match_id = w.match_id AND s.player_name = w.bowler
+
+        JOIN players p
+            ON p.player_id = s.player_id
 
         JOIN matches m
             ON w.match_id = m.match_id
@@ -277,14 +277,10 @@ def get_team_bowlers(team_name: str, db: Session = Depends(get_db)):
 
         AND ta3.canonical_name <> :team_name
 
-        AND w.kind_of_wicket NOT IN (
-            'run out',
-            'retired hurt',
-            'retired out',
-            'obstructing the field'
-        )
+        AND w.innings_number <= {REGULAR_INNINGS}
+        AND w.kind_of_wicket IN {BOWLER_WICKETS}
 
-        GROUP BY w.bowler
+        GROUP BY p.player_id, p.player_name
         ORDER BY wickets DESC
         LIMIT 5
     """)
@@ -318,6 +314,8 @@ def get_team_recent_form(
             CASE
                 WHEN taw.canonical_name = :team_name
                 THEN 'W'
+                WHEN m.match_winner IS NULL OR m.match_winner = 'No Result'
+                THEN 'NR'
                 ELSE 'L'
             END AS result
 
@@ -338,6 +336,7 @@ def get_team_recent_form(
             ta2.canonical_name = :team_name
 
         ORDER BY
+            m.match_date DESC,
             m.match_id DESC
 
         LIMIT 5

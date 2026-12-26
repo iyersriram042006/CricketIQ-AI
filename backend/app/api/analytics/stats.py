@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.cricket import BOWLER_WICKETS, NOT_A_DISMISSAL, REGULAR_INNINGS
 from app.db.database import get_db
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
@@ -23,7 +24,7 @@ def top_batters(
             sixes,
             strike_rate
         FROM player_stats
-        ORDER BY runs DESC
+        ORDER BY runs DESC, player_id
         LIMIT :limit
     """)
 
@@ -31,41 +32,46 @@ def top_batters(
 
     return [dict(row._mapping) for row in result]
 
-@router.get("/top-bowlers")
-def top_bowlers(db: Session = Depends(get_db)):
-    query = text("""
-        SELECT
-            w.bowler,
-            COUNT(*) AS wickets,
-            COUNT(DISTINCT d.match_id) AS matches
-        FROM wickets w
-        JOIN deliveries d
-            ON w.match_id = d.match_id
-           AND w.innings_number = d.innings_number
-           AND w.over_number = d.over_number
-           AND w.ball_number = d.ball_number
-        WHERE w.kind_of_wicket NOT IN (
-            'run out',
-            'retired hurt',
-            'retired out',
-            'obstructing the field'
+def _bowler_table(db: Session, limit: int = 10):
+    query = text(f"""
+        WITH bowled AS (
+            SELECT s.player_id, COUNT(*) AS matches
+            FROM (SELECT DISTINCT match_id, bowler FROM deliveries
+                  WHERE innings_number <= {REGULAR_INNINGS}) d
+            JOIN match_squads s ON s.match_id = d.match_id AND s.player_name = d.bowler
+            GROUP BY s.player_id
+        ),
+        taken AS (
+            SELECT s.player_id, COUNT(*) AS wickets
+            FROM wickets w
+            JOIN match_squads s ON s.match_id = w.match_id AND s.player_name = w.bowler
+            WHERE w.innings_number <= {REGULAR_INNINGS}
+              AND w.kind_of_wicket IN {BOWLER_WICKETS}
+            GROUP BY s.player_id
         )
-        GROUP BY w.bowler
-        ORDER BY wickets DESC
-        LIMIT 10
+        SELECT p.player_name AS bowler, t.wickets, b.matches
+        FROM taken t
+        JOIN bowled b ON b.player_id = t.player_id
+        JOIN players p ON p.player_id = t.player_id
+        ORDER BY t.wickets DESC, p.player_name
+        LIMIT :limit
     """)
 
-    result = db.execute(query)
+    return [dict(row._mapping) for row in db.execute(query, {"limit": limit})]
 
-    return [dict(row._mapping) for row in result]
+
+@router.get("/top-bowlers")
+def top_bowlers(db: Session = Depends(get_db)):
+    return _bowler_table(db)
+
 
 @router.get("/dashboard")
 def dashboard(db: Session = Depends(get_db)):
-    query = text("""
+    query = text(f"""
         SELECT
             (SELECT COUNT(*) FROM matches) AS matches,
 
-            (SELECT COUNT(*) FROM players) AS players,
+            (SELECT COUNT(DISTINCT player_id) FROM match_squads) AS players,
 
             (
                 SELECT COUNT(DISTINCT canonical_name)
@@ -86,7 +92,11 @@ def dashboard(db: Session = Depends(get_db)):
 
             (SELECT COUNT(*) FROM deliveries) AS deliveries,
 
-            (SELECT COUNT(*) FROM wickets) AS wickets
+            (
+                SELECT COUNT(*) FROM wickets
+                WHERE innings_number <= {REGULAR_INNINGS}
+                  AND kind_of_wicket NOT IN {NOT_A_DISMISSAL}
+            ) AS wickets
     """)
 
     result = db.execute(query).first()
@@ -130,22 +140,7 @@ def orange_cap(db: Session = Depends(get_db)):
 
 @router.get("/purple-cap")
 def purple_cap(db: Session = Depends(get_db)):
-    query = text("""
-        SELECT
-            w.bowler,
-            COUNT(*) AS wickets
-        FROM wickets w
-        WHERE w.kind_of_wicket NOT IN (
-            'run out',
-            'retired hurt',
-            'retired out',
-            'obstructing the field'
-        )
-        GROUP BY w.bowler
-        ORDER BY wickets DESC
-        LIMIT 10
-    """)
-
-    result = db.execute(query)
-
-    return [dict(row._mapping) for row in result]
+    return [
+        {"bowler": row["bowler"], "wickets": row["wickets"]}
+        for row in _bowler_table(db)
+    ]
