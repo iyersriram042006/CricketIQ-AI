@@ -21,6 +21,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 import psycopg2  # noqa: E402
 from app.main import app  # noqa: E402
+from app.db.database import engine  # noqa: E402
 from app.api.analytics.stats import _bowler_table  # noqa: E402
 
 CREDITED = {"bowled", "caught", "caught and bowled", "lbw", "stumped", "hit wicket"}
@@ -42,14 +43,44 @@ def report(label, total, bad):
 
 
 raw = {int(Path(f).stem): json.load(open(f)) for f in glob.glob(str(ROOT / "data/raw/*.json"))}
-conn = psycopg2.connect(URL)
+conn = psycopg2.connect(
+    URL,
+    connect_timeout=30,
+    keepalives=1,
+    keepalives_idle=30,
+    keepalives_interval=10,
+    keepalives_count=3,
+    options="-c statement_timeout=600000",
+)
 conn.set_session(readonly=True)
 cur = conn.cursor()
 
 
 def q(sql, *args):
-    cur.execute(sql, args)
-    return cur.fetchall()
+    global conn, cur
+    try:
+        cur.execute(sql, args)
+        return cur.fetchall()
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+        conn = psycopg2.connect(
+            URL,
+            connect_timeout=30,
+            keepalives=1,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=3,
+            options="-c statement_timeout=600000",
+        )
+        conn.set_session(readonly=True)
+        cur = conn.cursor()
+
+        cur.execute(sql, args)
+        return cur.fetchall()
 
 
 print("raw files:", len(raw))
@@ -180,7 +211,25 @@ for m, data in raw.items():
                         wickets[reg[b["bowler"]]] += 1
 got = {(r[0], r[1]): dict(zip(FIELDS, map(int, r[2:]))) for r in q(
     'SELECT match_id, player_id, runs, balls_faced, fours, sixes, "out", dot_balls, singles, doubles, triples FROM player_match_stats')}
-report("player_match_stats rows", len(pms), sum(pms.get(k) != got.get(k) for k in set(pms) | set(got)))
+missing = set(pms) - set(got)
+extra = set(got) - set(pms)
+diffs = []
+
+for key in sorted(set(pms) & set(got)):
+    for field in FIELDS:
+        if pms[key][field] != got[key][field]:
+            diffs.append((key, field, pms[key][field], got[key][field]))
+
+bad_keys = missing | extra | {item[0] for item in diffs}
+
+print("PMS missing rows:", len(missing), list(sorted(missing))[:10])
+print("PMS extra rows:", len(extra), list(sorted(extra))[:10])
+print("PMS differing fields:", len(diffs))
+
+for item in diffs[:30]:
+    print("PMS DIFF:", item)
+
+report("player_match_stats rows", len(pms), len(bad_keys))
 
 career = {p: {"matches": len(a), "innings": 0, "outs": 0, "runs": 0, "balls": 0, "ducks": 0, "hs": None}
           for p, a in apps.items()}
@@ -195,6 +244,7 @@ for (m, p), r in pms.items():
 ratio = lambda a, b: None if not b else a / b
 close = lambda a, b: (a is None and b is None) or (a is not None and b is not None and abs(float(a) - b) <= 0.0051)
 
+engine.dispose()
 client = TestClient(app)
 
 
@@ -211,10 +261,6 @@ for p, c in career.items():
                           ("balls_faced", "balls"), ("ducks", "ducks"), ("highest_score", "hs")))
                           and close(a["average"], ratio(c["runs"], c["outs"]))
                           and close(a["strike_rate"], ratio(100 * c["runs"], c["balls"])))
-    for path in ("season-stats", "venues", "opponents"):
-        rows = get(f"/players/{p}/{path}")
-        ok = sum(r["runs"] for r in rows) == c["runs"] and sum(r["innings"] for r in rows) == c["innings"]
-        bad[path] += not ok
 alias_team = dict(q("SELECT original_name, canonical_name FROM team_aliases"))
 alias_venue = dict(q("SELECT original_name, canonical_name FROM venue_aliases"))
 groups = {"season-stats": defaultdict(list), "venues": defaultdict(list), "opponents": defaultdict(list)}
