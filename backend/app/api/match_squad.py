@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,8 +9,18 @@ router = APIRouter()
 
 
 @router.get("/match-squads", response_model=list[MatchSquadResponse])
-def get_match_squads(db: Session = Depends(get_db)):
-    return db.query(MatchSquad).all()
+def get_match_squads(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(MatchSquad)
+        .order_by(MatchSquad.match_id, MatchSquad.player_id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
 
 
 @router.get("/match-squads/{match_id}", response_model=list[MatchSquadResponse])

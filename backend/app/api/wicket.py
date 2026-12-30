@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,8 +9,18 @@ router = APIRouter()
 
 
 @router.get("/wickets", response_model=list[WicketResponse])
-def get_wickets(db: Session = Depends(get_db)):
-    return db.query(Wicket).all()
+def get_wickets(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(Wicket)
+        .order_by(Wicket.wicket_id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
 
 
 @router.get("/wickets/{wicket_id}", response_model=WicketResponse)
