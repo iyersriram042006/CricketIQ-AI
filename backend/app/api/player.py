@@ -23,9 +23,7 @@ def _players_who_appeared(db: Session):
 def get_players(
     response: Response,
     skip: int = Query(default=0, ge=0, le=1000000),
-    # Temporary backward-compatible default for Stage 2 deployment: omit LIMIT
-    # when unspecified so the existing production frontend receives the full set.
-    limit: int | None = Query(default=None, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=500),
     q: str | None = Query(default=None, min_length=1, max_length=100, pattern=r"\S"),
     sort: Literal["asc", "desc"] = Query(default="asc"),
     db: Session = Depends(get_db),
@@ -43,10 +41,7 @@ def get_players(
         if sort == "desc"
         else (Player.player_name.asc(), Player.player_id.asc())
     )
-    ordered = query.order_by(*order).offset(skip)
-    if limit is not None:
-        ordered = ordered.limit(limit)
-    return ordered.all()
+    return query.order_by(*order).offset(skip).limit(limit).all()
 
 @router.get("/players/search", response_model=list[PlayerResponse])
 def search_players(
