@@ -5,7 +5,7 @@ import api, { parseTotalCount } from "../services/api";
 import Pagination from "../components/Pagination";
 import PlayerTable from "../components/PlayerTable";
 import SearchBar from "../components/SearchBar";
-import { isObjectArray } from "../utils/errors";
+import { MISSING_VALUE, formatNumber, isObjectArray } from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -128,7 +128,7 @@ function Players() {
       <h1 className="mb-2 text-5xl font-bold">Players</h1>
 
       <p className="mb-6 text-slate-400">
-        Total Players: {total !== null ? total.toLocaleString() : "—"}
+        Total Players: {total !== null ? formatNumber(total) : MISSING_VALUE}
       </p>
 
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center">

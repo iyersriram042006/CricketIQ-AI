@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { getTeamAccentVar, getTeamMonogram } from "../../utils/identity";
+import { getTeamLogo } from "../../utils/teamLogos";
+import { formatStat } from "../../utils/errors";
+
+const SIZES = {
+  xs: { box: "h-6 w-6", text: "text-[10px]" },
+  sm: { box: "h-8 w-8", text: "text-[11px]" },
+  md: { box: "h-10 w-10", text: "text-xs" },
+  lg: { box: "h-14 w-14", text: "text-sm" },
+  xl: { box: "h-20 w-20", text: "text-base" },
+};
+
+function TeamBadge({
+  teamName,
+  size = "md",
+  showName = false,
+  className = "",
+  nameClassName = "",
+}) {
+  const logoSrc = getTeamLogo(teamName);
+  const [failedSrc, setFailedSrc] = useState(null);
+  const showLogo = Boolean(logoSrc) && failedSrc !== logoSrc;
+  const monogram = getTeamMonogram(teamName);
+  const accentVar = getTeamAccentVar(teamName);
+  const sizeConfig = SIZES[size] ?? SIZES.md;
+  const label = formatStat(teamName);
+
+  const emblem = showLogo ? (
+    <img
+      src={logoSrc}
+      alt={showName ? "" : label}
+      aria-hidden={showName ? "true" : undefined}
+      onError={() => setFailedSrc(logoSrc)}
+      className={`${sizeConfig.box} shrink-0 object-contain`}
+    />
+  ) : (
+    <span
+      role={showName ? undefined : "img"}
+      aria-label={showName ? undefined : typeof teamName === "string" && teamName.trim() ? teamName : "Unknown team"}
+      aria-hidden={showName ? "true" : undefined}
+      className={`inline-flex shrink-0 select-none items-center justify-center rounded-md border border-border-subtle bg-surface-container font-mono font-bold text-on-surface ${sizeConfig.box} ${sizeConfig.text}`}
+      style={accentVar ? { borderBottomColor: accentVar, borderBottomWidth: "2px" } : undefined}
+    >
+      {monogram}
+    </span>
+  );
+
+  if (!showName) {
+    return emblem;
+  }
+
+  return (
+    <span className={`inline-flex min-w-0 items-center gap-2.5 ${className}`}>
+      {emblem}
+      <span className={`truncate font-medium text-on-surface ${nameClassName}`}>
+        {label}
+      </span>
+    </span>
+  );
+}
+
+export default TeamBadge;

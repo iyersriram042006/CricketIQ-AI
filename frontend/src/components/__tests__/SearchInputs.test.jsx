@@ -23,7 +23,7 @@ describe("PlayerSearch and TeamSearch", () => {
       });
 
       render(<PlayerSearch onSelect={vi.fn()} />);
-      const input = screen.getByPlaceholderText("Search player...");
+      const input = screen.getByRole("combobox", { name: "Search player" });
 
       fireEvent.change(input, { target: { value: " V " } });
       await act(async () => {
@@ -49,7 +49,7 @@ describe("PlayerSearch and TeamSearch", () => {
           signal: expect.any(AbortSignal),
         }),
       );
-      expect(screen.getByRole("button", { name: "V Kohli" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "V Kohli" })).toBeInTheDocument();
     });
 
     it("ignores out-of-order responses even when mock ignores AbortSignal", async () => {
@@ -64,7 +64,7 @@ describe("PlayerSearch and TeamSearch", () => {
       });
 
       render(<PlayerSearch onSelect={vi.fn()} />);
-      const input = screen.getByPlaceholderText("Search player...");
+      const input = screen.getByRole("combobox", { name: "Search player" });
 
       fireEvent.change(input, { target: { value: "koh" } });
       await act(async () => {
@@ -81,16 +81,16 @@ describe("PlayerSearch and TeamSearch", () => {
           data: [{ player_id: "rg000001", player_name: "RG Sharma" }],
         });
       });
-      expect(screen.getByRole("button", { name: "RG Sharma" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "RG Sharma" })).toBeInTheDocument();
 
       await act(async () => {
         first.resolve({
           data: [{ player_id: "ba607b88", player_name: "V Kohli" }],
         });
       });
-      expect(screen.getByRole("button", { name: "RG Sharma" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "RG Sharma" })).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "V Kohli" }),
+        screen.queryByRole("option", { name: "V Kohli" }),
       ).not.toBeInTheDocument();
     });
 
@@ -102,15 +102,14 @@ describe("PlayerSearch and TeamSearch", () => {
       });
 
       render(<PlayerSearch onSelect={onSelect} />);
-      const input = screen.getByPlaceholderText("Search player...");
+      const input = screen.getByRole("combobox", { name: "Search player" });
 
       await user.type(input, "kohli");
-      const option = await screen.findByRole("button", { name: "V Kohli" });
+      const option = await screen.findByRole("option", { name: "V Kohli" });
       await user.click(option);
       expect(onSelect).toHaveBeenCalledWith("ba607b88");
       expect(input).toHaveValue("V Kohli");
 
-      // Wait briefly to absorb the existing re-fetch defect cleanly under mocked spy
       getSpy.mockResolvedValueOnce({ data: [{ player_id: "", player_name: "Bad" }] });
       fireEvent.change(input, { target: { value: "bad" } });
       expect(
@@ -135,13 +134,119 @@ describe("PlayerSearch and TeamSearch", () => {
       ).not.toBeInTheDocument();
     });
 
-    it.todo("known defect: selecting a player re-triggers search 300ms later and re-opens dropdown");
-    it.todo("known defect: editing or clearing input after selection does not clear parent player_id");
-    it.todo("known defect: missing ARIA combobox/listbox roles and keyboard navigation");
+    it("does not re-trigger search or reopen dropdown after selecting a player", async () => {
+      vi.useFakeTimers();
+      const onSelect = vi.fn();
+      const getSpy = vi.spyOn(api, "get").mockResolvedValue({
+        data: [{ player_id: "ba607b88", player_name: "V Kohli" }],
+      });
+
+      render(<PlayerSearch onSelect={onSelect} />);
+      const input = screen.getByRole("combobox", { name: "Search player" });
+
+      fireEvent.change(input, { target: { value: "koh" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(getSpy).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("option", { name: "V Kohli" }));
+      expect(onSelect).toHaveBeenCalledWith("ba607b88");
+      expect(input).toHaveAttribute("aria-expanded", "false");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(getSpy).toHaveBeenCalledTimes(1);
+      expect(input).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    });
+
+    it("clears parent player_id immediately when input is edited or cleared after selection", async () => {
+      vi.useFakeTimers();
+      const onSelect = vi.fn();
+      vi.spyOn(api, "get").mockResolvedValue({
+        data: [{ player_id: "ba607b88", player_name: "V Kohli" }],
+      });
+
+      render(<PlayerSearch onSelect={onSelect} />);
+      const input = screen.getByRole("combobox", { name: "Search player" });
+
+      fireEvent.change(input, { target: { value: "koh" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      fireEvent.click(screen.getByRole("option", { name: "V Kohli" }));
+      expect(onSelect).toHaveBeenLastCalledWith("ba607b88");
+
+      // Editing invalidates selection immediately
+      fireEvent.change(input, { target: { value: "V Kohl" } });
+      expect(onSelect).toHaveBeenLastCalledWith("");
+
+      // Clearing after a new selection also invalidates immediately
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      fireEvent.click(screen.getByRole("option", { name: "V Kohli" }));
+      expect(onSelect).toHaveBeenLastCalledWith("ba607b88");
+
+      fireEvent.change(input, { target: { value: "" } });
+      expect(onSelect).toHaveBeenLastCalledWith("");
+    });
+
+    it("supports ARIA combobox/listbox semantics and Arrow/Enter/Escape keyboard navigation", async () => {
+      vi.useFakeTimers();
+      const onSelect = vi.fn();
+      vi.spyOn(api, "get").mockResolvedValue({
+        data: [
+          { player_id: "ba607b88", player_name: "V Kohli" },
+          { player_id: "rg000001", player_name: "RG Sharma" },
+        ],
+      });
+
+      render(<PlayerSearch onSelect={onSelect} />);
+      const input = screen.getByRole("combobox", { name: "Search player" });
+      expect(input).toHaveAttribute("aria-autocomplete", "list");
+      expect(input).toHaveAttribute("aria-expanded", "false");
+
+      fireEvent.change(input, { target: { value: "ba" } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+
+      expect(input).toHaveAttribute("aria-expanded", "true");
+      const listbox = screen.getByRole("listbox", { name: "Search player results" });
+      expect(input.getAttribute("aria-controls")).toBe(listbox.id);
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      const firstOption = screen.getByRole("option", { name: "V Kohli" });
+      expect(firstOption).toHaveAttribute("aria-selected", "true");
+      expect(input.getAttribute("aria-activedescendant")).toBe(firstOption.id);
+
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      const secondOption = screen.getByRole("option", { name: "RG Sharma" });
+      expect(secondOption).toHaveAttribute("aria-selected", "true");
+
+      // Escape closes without selecting
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(input).toHaveAttribute("aria-expanded", "false");
+      expect(onSelect).not.toHaveBeenCalled();
+
+      // Re-open with ArrowUp selects last item and Enter commits without reopening
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(screen.getByRole("option", { name: "RG Sharma" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onSelect).toHaveBeenCalledWith("rg000001");
+      expect(input).toHaveValue("RG Sharma");
+      expect(input).toHaveAttribute("aria-expanded", "false");
+    });
   });
 
   describe("TeamSearch", () => {
-    it("debounces search, ignores out-of-order responses, selects team, and handles errors", async () => {
+    it("debounces search, ignores out-of-order responses, selects team, clears stale selection, and handles errors", async () => {
       vi.useFakeTimers();
       const first = createDeferred();
       const second = createDeferred();
@@ -156,7 +261,7 @@ describe("PlayerSearch and TeamSearch", () => {
 
       const onSelect = vi.fn();
       render(<TeamSearch onSelect={onSelect} />);
-      const input = screen.getByPlaceholderText("Search team...");
+      const input = screen.getByRole("combobox", { name: "Search team" });
 
       fireEvent.change(input, { target: { value: "mu" } });
       await act(async () => {
@@ -176,18 +281,27 @@ describe("PlayerSearch and TeamSearch", () => {
       });
 
       expect(
-        screen.getByRole("button", { name: "Royal Challengers Bengaluru" }),
+        screen.getByRole("option", { name: "Royal Challengers Bengaluru" }),
       ).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "Mumbai Indians" }),
+        screen.queryByRole("option", { name: "Mumbai Indians" }),
       ).not.toBeInTheDocument();
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Royal Challengers Bengaluru" }),
+        screen.getByRole("option", { name: "Royal Challengers Bengaluru" }),
       );
       expect(onSelect).toHaveBeenCalledWith("Royal Challengers Bengaluru");
 
+      // Should not refetch after selection
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(getSpy).toHaveBeenCalledTimes(2);
+
+      // Editing clears stale team selection
       fireEvent.change(input, { target: { value: "bad%" } });
+      expect(onSelect).toHaveBeenLastCalledWith("");
+
       await act(async () => {
         await vi.advanceTimersByTimeAsync(300);
       });
@@ -212,7 +326,7 @@ describe("PlayerSearch and TeamSearch", () => {
       });
 
       const { unmount } = render(<TeamSearch onSelect={vi.fn()} />);
-      fireEvent.change(screen.getByPlaceholderText("Search team..."), {
+      fireEvent.change(screen.getByRole("combobox", { name: "Search team" }), {
         target: { value: "ch" },
       });
       await act(async () => {

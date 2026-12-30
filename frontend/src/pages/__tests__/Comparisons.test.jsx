@@ -59,9 +59,9 @@ describe("Comparison pages", () => {
     const { unmount } = render(<PlayerComparison />);
     const inputs = screen.getAllByPlaceholderText("Search player...");
     await user.type(inputs[0], "koh");
-    await user.click(await screen.findByRole("button", { name: "V Kohli" }));
+    await user.click(await screen.findByRole("option", { name: "V Kohli" }));
     await user.type(inputs[1], "roh");
-    await user.click(await screen.findByRole("button", { name: "RG Sharma" }));
+    await user.click(await screen.findByRole("option", { name: "RG Sharma" }));
 
     await user.click(screen.getByRole("button", { name: "Compare" }));
     const rows = await screen.findAllByRole("row");
@@ -80,10 +80,12 @@ describe("Comparison pages", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
 
-    // Edit input selection, then click Retry -> MUST replay exact previous params
+    // Edit input selection clears parent player2 (disables Compare), then re-select MS Dhoni, then Retry -> MUST replay exact previous params
     await user.clear(inputs[1]);
+    expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
     await user.type(inputs[1], "dho");
-    await user.click(await screen.findByRole("button", { name: "MS Dhoni" }));
+    await user.click(await screen.findByRole("option", { name: "MS Dhoni" }));
+    expect(screen.getByRole("button", { name: "Compare" })).toBeEnabled();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(compareCalls[2]).toEqual({
@@ -149,11 +151,11 @@ describe("Comparison pages", () => {
     const inputs = screen.getAllByPlaceholderText("Search team...");
     await user.type(inputs[0], "roy");
     await user.click(
-      await screen.findByRole("button", { name: "Royal Challengers Bengaluru" }),
+      await screen.findByRole("option", { name: "Royal Challengers Bengaluru" }),
     );
     await user.type(inputs[1], "mum");
     await user.click(
-      await screen.findByRole("button", { name: "Mumbai Indians" }),
+      await screen.findByRole("option", { name: "Mumbai Indians" }),
     );
 
     await user.click(screen.getByRole("button", { name: "Compare" }));
@@ -171,12 +173,14 @@ describe("Comparison pages", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Head to Head")).not.toBeInTheDocument();
 
-    // Edit team2 to CSK, click Retry -> MUST replay RCB vs MI and label RCB vs MI
+    // Edit team2 clears parent team2 (disables Compare), re-select CSK, click Retry -> MUST replay RCB vs MI and label RCB vs MI
     await user.clear(inputs[1]);
+    expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
     await user.type(inputs[1], "che");
     await user.click(
-      await screen.findByRole("button", { name: "Chennai Super Kings" }),
+      await screen.findByRole("option", { name: "Chennai Super Kings" }),
     );
+    expect(screen.getByRole("button", { name: "Compare" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Retry" }));
 
     expect(compareCalls[2]).toEqual({

@@ -30,10 +30,18 @@ const TEAM_LOGOS = {
   "Lucknow Super Giants": lsg,
   "Deccan Chargers": dcOld,
   "Gujarat Lions": gl,
+  "Pune Warriors": pwi,
   "Pune Warriors India": pwi,
   "Rising Pune Supergiant": rps,
   "Rising Pune Supergiants": rps,
   "Kochi Tuskers Kerala": ktk,
 };
+
+export function getTeamLogo(teamName) {
+  if (typeof teamName !== "string" || teamName.trim() === "") {
+    return null;
+  }
+  return TEAM_LOGOS[teamName] ?? null;
+}
 
 export default TEAM_LOGOS;

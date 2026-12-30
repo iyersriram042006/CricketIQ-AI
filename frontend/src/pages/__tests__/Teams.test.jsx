@@ -16,7 +16,7 @@ function TeamRouteProbe() {
 }
 
 describe("Teams page", () => {
-  it("renders canonical team names, fallback logo for Pune Warriors, filters, and navigates encoded URLs", async () => {
+  it("renders canonical team names, Pune Warriors logo, filters, and navigates encoded URLs", async () => {
     const user = userEvent.setup();
     vi.spyOn(api, "get").mockResolvedValue({ data: TEAMS_LIST_FIXTURE });
 
@@ -37,9 +37,8 @@ describe("Teams page", () => {
     expect(screen.getByText("Kochi Tuskers Kerala")).toBeInTheDocument();
     expect(screen.getByText("Total Teams: 5")).toBeInTheDocument();
 
-    // Known logo-key mismatch currently triggers monogram fallback "P" for Pune Warriors
-    expect(screen.queryByRole("img", { name: "Pune Warriors" })).not.toBeInTheDocument();
-    expect(screen.getByText("P")).toBeInTheDocument();
+    // Canonical Pune Warriors logo now maps cleanly
+    expect(screen.getByRole("img", { name: "Pune Warriors" })).toBeInTheDocument();
     expect(
       screen.getByRole("img", { name: "Royal Challengers Bengaluru" }),
     ).toBeInTheDocument();
@@ -84,6 +83,10 @@ describe("Teams page", () => {
     expect(screen.getByText("Total Teams: 0")).toBeInTheDocument();
   });
 
-  it.todo("known defect: teamLogos.js maps 'Pune Warriors India' instead of canonical 'Pune Warriors'");
+  it("maps canonical 'Pune Warriors' logo in teamLogos.js", async () => {
+    const { default: TEAM_LOGOS, getTeamLogo } = await import("../../utils/teamLogos");
+    expect(TEAM_LOGOS["Pune Warriors"]).toBeTruthy();
+    expect(getTeamLogo("Pune Warriors")).toBe(TEAM_LOGOS["Pune Warriors India"]);
+  });
   it.todo("known defect: TeamTable rows use <tr onClick> instead of keyboard-accessible <Link>");
 });

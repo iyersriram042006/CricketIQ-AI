@@ -85,25 +85,34 @@ test.describe("Baseline functional E2E regression suite", () => {
     });
   }
 
-  test("navigates across sidebar links cleanly", async ({ page }) => {
+  test("navigates across floating navbar and Compare menu cleanly", async ({ page }) => {
     const apiSpy = await installMockApi(page);
     await page.goto("/");
 
-    const navChecks = [
+    const primaryChecks = [
       ["Players", "/players", "Total Players: 60"],
-      ["Compare Players", "/compare", "Player Comparison"],
       ["Teams", "/teams", "Total Teams: 5"],
-      ["Team Comparison", "/team-comparison", "Team Comparison"],
       ["Matches", "/matches", "Total Matches: 60"],
       ["Analytics", "/analytics", "Top Run Scorers"],
       ["Dashboard", "/", "295732"],
     ];
 
-    for (const [linkName, expectedPath, marker] of navChecks) {
+    for (const [linkName, expectedPath, marker] of primaryChecks) {
       await page.getByRole("link", { name: linkName, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`${expectedPath.replace("/", "\\/")}$`));
       await expect(page.getByText(marker).first()).toBeVisible();
     }
+
+    const primaryNav = page.getByRole("navigation", { name: "Primary navigation" });
+    await primaryNav.getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("menuitem", { name: /Player Comparison/ }).click();
+    await expect(page).toHaveURL(/\/compare$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Player Comparison" })).toBeVisible();
+
+    await primaryNav.getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("menuitem", { name: /Team Comparison/ }).click();
+    await expect(page).toHaveURL(/\/team-comparison$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Team Comparison" })).toBeVisible();
 
     apiSpy.assertClean();
   });
@@ -189,17 +198,17 @@ test.describe("Baseline functional E2E regression suite", () => {
     await page.goto("/compare");
     const pInputs = page.getByPlaceholder("Search player...");
     await pInputs.nth(0).fill("koh");
-    await page.getByRole("button", { name: "V Kohli" }).click();
+    await page.getByRole("option", { name: "V Kohli" }).click();
     await pInputs.nth(1).fill("sharma");
-    await page.getByRole("button", { name: "RG Sharma" }).click();
-    await page.getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("option", { name: "RG Sharma" }).click();
+    await page.locator("#main-content").getByRole("button", { name: "Compare" }).click();
 
     await expect(
       page.getByText("Service temporarily unavailable. Please try again shortly."),
     ).toBeVisible();
 
     await pInputs.nth(1).fill("dhoni");
-    await page.getByRole("button", { name: "MS Dhoni" }).click();
+    await page.getByRole("option", { name: "MS Dhoni" }).click();
     await page.getByRole("button", { name: "Retry" }).click();
 
     await expect(page.getByRole("cell", { name: "RG Sharma" })).toBeVisible();
@@ -211,15 +220,15 @@ test.describe("Baseline functional E2E regression suite", () => {
     await page.goto("/team-comparison");
     const tInputs = page.getByPlaceholder("Search team...");
     await tInputs.nth(0).fill("roy");
-    await page.getByRole("button", { name: "Royal Challengers Bengaluru" }).click();
+    await page.getByRole("option", { name: "Royal Challengers Bengaluru" }).click();
     await tInputs.nth(1).fill("mum");
-    await page.getByRole("button", { name: "Mumbai Indians" }).click();
-    await page.getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("option", { name: "Mumbai Indians" }).click();
+    await page.locator("#main-content").getByRole("button", { name: "Compare" }).click();
 
     await expect(page.getByText("Unable to load data. Please try again.")).toBeVisible();
 
     await tInputs.nth(1).fill("che");
-    await page.getByRole("button", { name: "Chennai Super Kings" }).click();
+    await page.getByRole("option", { name: "Chennai Super Kings" }).click();
     await page.getByRole("button", { name: "Retry" }).click();
 
     await expect(page.getByText("Mumbai Indians Wins")).toBeVisible();

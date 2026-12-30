@@ -1,15 +1,22 @@
+import { AlertCircle } from "lucide-react";
+import Button from "./ui/Button";
+
 function ErrorBanner({ message, onRetry }) {
   return (
-    <div className="rounded-xl border border-red-700 bg-red-950/60 p-4 text-red-200 sm:p-6">
-      <p className={onRetry ? "mb-4" : ""}>{message}</p>
+    <div
+      role="alert"
+      className="flex min-w-0 flex-col gap-3 rounded-lg border border-error bg-error-container p-4 text-on-error-container sm:p-5"
+    >
+      <div className="flex items-start gap-2.5">
+        <AlertCircle size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <p className="text-sm font-medium">{message}</p>
+      </div>
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
-        >
-          Retry
-        </button>
+        <div>
+          <Button type="button" variant="primary" size="md" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
       )}
     </div>
   );

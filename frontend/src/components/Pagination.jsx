@@ -1,4 +1,11 @@
-const PAGE_SIZE_OPTIONS = [25, 50, 100];
+import { formatNumber } from "../utils/errors";
+import Button from "./ui/Button";
+import Select from "./ui/Select";
+
+const PAGE_SIZE_OPTIONS = [25, 50, 100].map((size) => ({
+  value: size,
+  label: String(size),
+}));
 
 function Pagination({
   page,
@@ -21,58 +28,56 @@ function Pagination({
     total === 0
       ? `Showing 0 of 0 ${itemLabel}`
       : itemCount === 0
-        ? `Showing 0 of ${total.toLocaleString()} ${itemLabel}`
-        : `Showing ${start.toLocaleString()}-${end.toLocaleString()} of ${total.toLocaleString()} ${itemLabel}`;
+        ? `Showing 0 of ${formatNumber(total)} ${itemLabel}`
+        : `Showing ${formatNumber(start)}-${formatNumber(end)} of ${formatNumber(total)} ${itemLabel}`;
 
   const isPrevDisabled = disabled || page <= 1;
   const isNextDisabled = disabled || total === 0 || page >= totalPages;
 
   return (
-    <div className="mt-6 flex flex-col gap-4 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-300 sm:flex-row sm:items-center sm:justify-between">
-      <p>{rangeText}</p>
+    <nav
+      aria-label="Pagination"
+      className="mt-6 flex min-w-0 flex-col gap-4 rounded-lg border border-border-subtle bg-surface px-4 py-3 text-sm text-on-surface-variant sm:flex-row sm:items-center sm:justify-between"
+    >
+      <p className="tabular-nums">{rangeText}</p>
 
       <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-        <label className="flex items-center gap-2">
-          <span className="text-slate-400">Per page</span>
-          <select
-            value={pageSize}
-            onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            disabled={disabled}
-            className="rounded-lg border border-slate-600 bg-slate-900 px-2.5 py-1.5 text-white outline-none focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {PAGE_SIZE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          inline
+          label="Per page"
+          value={pageSize}
+          options={PAGE_SIZE_OPTIONS}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          disabled={disabled}
+        />
 
-        <span className="text-slate-300">
-          Page {page} of {totalPages}
+        <span className="tabular-nums text-on-surface">
+          Page {formatNumber(page)} of {formatNumber(totalPages)}
         </span>
 
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="md"
             onClick={() => onPageChange(page - 1)}
             disabled={isPrevDisabled}
-            className="rounded-lg bg-slate-700 px-3 py-1.5 font-medium text-white hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Previous
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="primary"
+            size="md"
             onClick={() => onPageChange(page + 1)}
             disabled={isNextDisabled}
-            className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Next
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </nav>
   );
 }
 

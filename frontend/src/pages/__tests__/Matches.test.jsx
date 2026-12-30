@@ -189,5 +189,9 @@ describe("Matches page", () => {
   it.todo("known defect: search input sets outline-none with no replacement focus ring");
   it.todo("known defect: match cards use <div onClick> instead of keyboard-accessible <Link>");
   it.todo("known defect: uses generic error string and inline banner instead of getApiErrorMessage and ErrorBanner");
-  it.todo("known defect: uses em-dash '—' for unknown total instead of en-dash '–'");
+  it("uses standardized en-dash '–' for unknown total", async () => {
+    vi.spyOn(api, "get").mockRejectedValueOnce(createNetworkError());
+    renderWithRouter(<Matches />, { route: "/matches" });
+    expect(await screen.findByText("Total Matches: –")).toBeInTheDocument();
+  });
 });

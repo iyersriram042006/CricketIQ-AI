@@ -108,5 +108,29 @@ describe("Pagination", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   });
 
-  it.todo("wraps controls in <nav aria-label=\"Pagination\"> with 44px minimum mobile touch targets");
+  it("wraps controls in <nav aria-label=\"Pagination\"> with 44px minimum mobile touch targets and en-US grouping", () => {
+    render(
+      <Pagination
+        page={2}
+        pageSize={50}
+        total={1243}
+        itemCount={50}
+        itemLabel="matches"
+        onPageChange={vi.fn()}
+        onPageSizeChange={vi.fn()}
+      />,
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Pagination" });
+    expect(nav).toBeInTheDocument();
+    expect(screen.getByText("Showing 51-100 of 1,243 matches")).toBeInTheDocument();
+
+    const prevBtn = screen.getByRole("button", { name: "Previous" });
+    const nextBtn = screen.getByRole("button", { name: "Next" });
+    const select = screen.getByLabelText("Per page");
+
+    expect(prevBtn.className).toContain("min-h-11");
+    expect(nextBtn.className).toContain("min-h-11");
+    expect(select.className).toContain("min-h-11");
+  });
 });

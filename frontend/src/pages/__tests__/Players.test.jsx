@@ -205,5 +205,9 @@ describe("Players page", () => {
 
   it.todo("known defect: uses generic error string and inline banner instead of getApiErrorMessage and ErrorBanner");
   it.todo("known defect: PlayerTable uses <tr onClick> instead of keyboard-accessible <Link>");
-  it.todo("known defect: uses em-dash '—' for unknown total instead of en-dash '–'");
+  it("uses standardized en-dash '–' for unknown total", async () => {
+    vi.spyOn(api, "get").mockRejectedValueOnce(createNetworkError());
+    renderWithRouter(<Players />, { route: "/players" });
+    expect(await screen.findByText("Total Players: –")).toBeInTheDocument();
+  });
 });

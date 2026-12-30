@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CricketIQ AI">
+  <rect width="64" height="64" rx="14" fill="#081425" />
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#1D63FF" stroke-width="2.5" />
+  <path
+    d="M14 40h8l5-15 6 22 5-14 4 7h8"
+    fill="none"
+    stroke="#89CEFF"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="48" cy="20" r="4.5" fill="#F6F5FF" />
+</svg>

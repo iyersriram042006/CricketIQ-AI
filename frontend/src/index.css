@@ -1,1 +1,305 @@
 @import "tailwindcss";
+
+/* Exclude tests, reports, and generated outputs from Tailwind source scanning */
+@source not "../tests";
+@source not "./test";
+@source not "./**/__tests__";
+@source not "../playwright-report";
+@source not "../test-results";
+@source not "../test-artifacts";
+@source not "../dist";
+
+/* Class-based dark mode for Tailwind CSS v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Self-hosted variable fonts (SIL Open Font License 1.1; see /fonts/*-OFL.txt) */
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+  src: url("/fonts/manrope-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("/fonts/source-code-pro-latin.woff2") format("woff2");
+}
+
+/* =========================================================================
+   Semantic Design Tokens — CricketIQ Intelligence Studio
+   Light defaults on :root, Dark overrides on .dark
+   ========================================================================= */
+:root {
+  color-scheme: light;
+
+  /* Core surfaces */
+  --ciq-canvas: #f9f9ff;
+  --ciq-surface: #ffffff;
+  --ciq-surface-low: #f0f3ff;
+  --ciq-surface-container: #e7eeff;
+  --ciq-surface-high: #dee8ff;
+  --ciq-surface-highest: #d8e3fb;
+  --ciq-surface-dim: #cfdaf2;
+
+  /* Text */
+  --ciq-on-surface: #111c2d;
+  --ciq-on-surface-variant: #434656;
+  --ciq-muted: #596173;
+
+  /* Brand & interactive accents */
+  --ciq-primary: #004bd3;
+  --ciq-on-primary: #ffffff;
+  --ciq-primary-container: #1d63ff;
+  --ciq-on-primary-container: #f6f5ff;
+  --ciq-secondary: #006591;
+  --ciq-on-secondary: #ffffff;
+  --ciq-tertiary: #9f3300;
+  --ciq-on-tertiary: #ffffff;
+
+  /* Borders & focus (outline >= 4.5:1; border-subtle is decorative hairline only) */
+  --ciq-border: #737687;
+  --ciq-border-subtle: #c3c5d8;
+  --ciq-focus-ring: #004bd3;
+
+  /* Semantic status */
+  --ciq-error: #ba1a1a;
+  --ciq-on-error: #ffffff;
+  --ciq-error-container: #ffdad6;
+  --ciq-on-error-container: #93000a;
+  --ciq-success: #166534;
+  --ciq-success-container: #dcfce7;
+  --ciq-on-success-container: #14532d;
+  --ciq-warning: #92400e;
+  --ciq-warning-container: #fef3c7;
+  --ciq-on-warning-container: #78350f;
+  --ciq-neutral: #475569;
+
+  /* Award accents */
+  --ciq-cap-orange: #9f3300;
+  --ciq-cap-purple: #6b21a8;
+
+  /* Charts */
+  --ciq-chart-1: #004bd3;
+  --ciq-chart-2: #006591;
+  --ciq-chart-3: #9f3300;
+  --ciq-chart-4: #6b21a8;
+  --ciq-chart-5: #166534;
+  --ciq-chart-grid: rgba(17, 28, 45, 0.1);
+  --ciq-chart-axis: #434656;
+  --ciq-chart-tooltip-bg: #ffffff;
+  --ciq-chart-tooltip-border: #c3c5d8;
+
+  /* Inverse */
+  --ciq-inverse-surface: #263143;
+  --ciq-inverse-on-surface: #ecf1ff;
+
+  /* IPL Franchise Identity Pips (mode-agnostic) */
+  --ciq-team-csk: #f9cd05;
+  --ciq-team-mi: #004ba0;
+  --ciq-team-rcb: #ec1c24;
+  --ciq-team-kkr: #3a225d;
+  --ciq-team-rr: #ea1a85;
+  --ciq-team-srh: #f26522;
+  --ciq-team-gt: #1b2133;
+  --ciq-team-dc: #0078bc;
+  --ciq-team-pbks: #ed1b24;
+  --ciq-team-lsg: #0057e2;
+
+  /* Layout, spacing, radii & motion */
+  --ciq-container-max: 1360px;
+  --ciq-gutter-xs: 4px;
+  --ciq-gutter-sm: 8px;
+  --ciq-gutter-md: 16px;
+  --ciq-gutter-lg: 24px;
+  --ciq-gutter-xl: 32px;
+  --ciq-section-gap: 40px;
+
+  --ciq-radius-sm: 6px;
+  --ciq-radius-md: 8px;
+  --ciq-radius-control: 10px;
+  --ciq-radius-lg: 12px;
+  --ciq-radius-xl: 16px;
+  --ciq-radius-full: 9999px;
+
+  --ciq-duration-state: 120ms;
+  --ciq-duration-surface: 220ms;
+  --ciq-ease-state: ease-out;
+  --ciq-ease-surface: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Core surfaces */
+  --ciq-canvas: #081425;
+  --ciq-surface: #040e1f;
+  --ciq-surface-low: #111c2d;
+  --ciq-surface-container: #152031;
+  --ciq-surface-high: #1f2a3c;
+  --ciq-surface-highest: #2a3548;
+  --ciq-surface-dim: #081425;
+
+  /* Text */
+  --ciq-on-surface: #d8e3fb;
+  --ciq-on-surface-variant: #c3c5d8;
+  --ciq-muted: #94a3b8;
+
+  /* Brand & interactive accents */
+  --ciq-primary: #b5c4ff;
+  --ciq-on-primary: #00297b;
+  --ciq-primary-container: #1d63ff;
+  --ciq-on-primary-container: #f6f5ff;
+  --ciq-secondary: #89ceff;
+  --ciq-on-secondary: #00344d;
+  --ciq-tertiary: #ffb59b;
+  --ciq-on-tertiary: #5c1a00;
+
+  /* Borders & focus */
+  --ciq-border: #8d90a2;
+  --ciq-border-subtle: #434656;
+  --ciq-focus-ring: #89ceff;
+
+  /* Semantic status */
+  --ciq-error: #ffb4ab;
+  --ciq-on-error: #690005;
+  --ciq-error-container: #93000a;
+  --ciq-on-error-container: #ffdad6;
+  --ciq-success: #4ade80;
+  --ciq-success-container: #14532d;
+  --ciq-on-success-container: #dcfce7;
+  --ciq-warning: #fcd34d;
+  --ciq-warning-container: #78350f;
+  --ciq-on-warning-container: #fef3c7;
+  --ciq-neutral: #94a3b8;
+
+  /* Award accents */
+  --ciq-cap-orange: #fdba74;
+  --ciq-cap-purple: #d8b4fe;
+
+  /* Charts */
+  --ciq-chart-1: #60a5fa;
+  --ciq-chart-2: #38bdf8;
+  --ciq-chart-3: #fb923c;
+  --ciq-chart-4: #c084fc;
+  --ciq-chart-5: #4ade80;
+  --ciq-chart-grid: rgba(148, 163, 184, 0.14);
+  --ciq-chart-axis: #c3c5d8;
+  --ciq-chart-tooltip-bg: #111c2d;
+  --ciq-chart-tooltip-border: #434656;
+
+  /* Inverse */
+  --ciq-inverse-surface: #d8e3fb;
+  --ciq-inverse-on-surface: #263143;
+}
+
+/* Tailwind CSS v4 semantic utility mappings */
+@theme inline {
+  --color-canvas: var(--ciq-canvas);
+  --color-surface: var(--ciq-surface);
+  --color-surface-low: var(--ciq-surface-low);
+  --color-surface-container: var(--ciq-surface-container);
+  --color-surface-high: var(--ciq-surface-high);
+  --color-surface-highest: var(--ciq-surface-highest);
+  --color-surface-dim: var(--ciq-surface-dim);
+
+  --color-on-surface: var(--ciq-on-surface);
+  --color-on-surface-variant: var(--ciq-on-surface-variant);
+  --color-muted: var(--ciq-muted);
+
+  --color-primary: var(--ciq-primary);
+  --color-on-primary: var(--ciq-on-primary);
+  --color-primary-container: var(--ciq-primary-container);
+  --color-on-primary-container: var(--ciq-on-primary-container);
+  --color-secondary: var(--ciq-secondary);
+  --color-on-secondary: var(--ciq-on-secondary);
+  --color-tertiary: var(--ciq-tertiary);
+  --color-on-tertiary: var(--ciq-on-tertiary);
+
+  --color-border: var(--ciq-border);
+  --color-border-subtle: var(--ciq-border-subtle);
+  --color-focus-ring: var(--ciq-focus-ring);
+
+  --color-error: var(--ciq-error);
+  --color-on-error: var(--ciq-on-error);
+  --color-error-container: var(--ciq-error-container);
+  --color-on-error-container: var(--ciq-on-error-container);
+  --color-success: var(--ciq-success);
+  --color-success-container: var(--ciq-success-container);
+  --color-on-success-container: var(--ciq-on-success-container);
+  --color-warning: var(--ciq-warning);
+  --color-warning-container: var(--ciq-warning-container);
+  --color-on-warning-container: var(--ciq-on-warning-container);
+  --color-neutral: var(--ciq-neutral);
+
+  --color-cap-orange: var(--ciq-cap-orange);
+  --color-cap-purple: var(--ciq-cap-purple);
+
+  --color-inverse-surface: var(--ciq-inverse-surface);
+  --color-inverse-on-surface: var(--ciq-inverse-on-surface);
+
+  --font-display: "Manrope", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --spacing-gutter-xs: var(--ciq-gutter-xs);
+  --spacing-gutter-sm: var(--ciq-gutter-sm);
+  --spacing-gutter-md: var(--ciq-gutter-md);
+  --spacing-gutter-lg: var(--ciq-gutter-lg);
+  --spacing-gutter-xl: var(--ciq-gutter-xl);
+  --spacing-section: var(--ciq-section-gap);
+
+  --radius-sm: var(--ciq-radius-sm);
+  --radius-md: var(--ciq-radius-md);
+  --radius-control: var(--ciq-radius-control);
+  --radius-lg: var(--ciq-radius-lg);
+  --radius-xl: var(--ciq-radius-xl);
+  --radius-full: var(--ciq-radius-full);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--ciq-canvas);
+    color: var(--ciq-on-surface);
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ciq-focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

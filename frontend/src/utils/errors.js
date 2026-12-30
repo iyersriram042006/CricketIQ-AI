@@ -31,6 +31,8 @@ export function getApiErrorMessage(err, resourceLabel = "Resource") {
   return "Unable to load data. Please try again.";
 }
 
+export const MISSING_VALUE = "–";
+
 export function formatStat(value, suffix = "") {
   if (
     value === null ||
@@ -38,7 +40,7 @@ export function formatStat(value, suffix = "") {
     value === "" ||
     (typeof value === "number" && !Number.isFinite(value))
   ) {
-    return "–";
+    return MISSING_VALUE;
   }
 
   return suffix ? `${value}${suffix}` : value;
@@ -46,10 +48,10 @@ export function formatStat(value, suffix = "") {
 
 export function formatNumber(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) {
-    return "–";
+    return MISSING_VALUE;
   }
 
-  return value.toLocaleString();
+  return value.toLocaleString("en-US");
 }
 
 export function isPlainObject(value) {

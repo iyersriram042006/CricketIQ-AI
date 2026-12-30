@@ -4,7 +4,7 @@ import axios from "axios";
 
 import api, { parseTotalCount } from "../services/api";
 import Pagination from "../components/Pagination";
-import { isObjectArray } from "../utils/errors";
+import { MISSING_VALUE, formatNumber, isObjectArray } from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -132,7 +132,7 @@ function Matches() {
       />
 
       <p className="mb-6 text-slate-400">
-        Total Matches: {total !== null ? total.toLocaleString() : "—"}
+        Total Matches: {total !== null ? formatNumber(total) : MISSING_VALUE}
       </p>
 
       {loading && (

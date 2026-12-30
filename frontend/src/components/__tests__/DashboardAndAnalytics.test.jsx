@@ -67,8 +67,9 @@ describe("Dashboard and Analytics widgets", () => {
     expect(await screen.findByText("V Kohli")).toBeInTheDocument();
     expect(screen.getByText("YS Chahal")).toBeInTheDocument();
     expect(screen.getByText("Mumbai Indians")).toBeInTheDocument();
-    // Missing logo key fallback rendered cleanly for Pune Warriors
-    expect(screen.getByText("P")).toBeInTheDocument();
+    // Canonical Pune Warriors logo now resolves; unmapped Zero Wins XI uses monogram fallback
+    expect(screen.getByRole("img", { name: "Pune Warriors" })).toBeInTheDocument();
+    expect(screen.getByText("Z")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("295732")).toBeInTheDocument();
