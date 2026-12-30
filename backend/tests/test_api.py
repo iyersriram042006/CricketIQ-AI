@@ -1349,7 +1349,7 @@ def test_players_and_matches_q_escapes_sql_wildcards(client, database):
         conn.close()
 
 
-def test_players_default_limit_50_with_larger_dataset(client, database):
+def test_players_optional_limit_returns_full_dataset_temporarily(client, database):
     conn = psycopg2.connect(database)
     conn.autocommit = True
     player_ids = [f"dp_{i:02d}" for i in range(1, 56)]
@@ -1371,20 +1371,25 @@ def test_players_default_limit_50_with_larger_dataset(client, database):
                     (mid, pid, f"DefPly_{pid}"),
                 )
 
-        # No params: capped at default limit 50, X-Total-Count reports full eligible count (8 + 55 = 63).
-        default_resp = client.get("/players")
+        # Temporary Stage 2 compatibility: no limit returns all eligible rows (8 + 55 = 63).
+        default_resp = client.get("/players", headers={"Origin": "http://localhost:5173"})
         assert default_resp.status_code == 200
-        assert len(default_resp.json()) == 50
+        assert len(default_resp.json()) == 63
         assert default_resp.headers["X-Total-Count"] == "63"
+        assert "x-total-count" in default_resp.headers.get("access-control-expose-headers", "").lower()
 
-        # Filtered without explicit limit: still capped at 50, X-Total-Count reports 55.
+        # Filtered without explicit limit returns all 55 matching rows.
         filtered_default = client.get("/players", params={"q": "DefPly_"})
         assert filtered_default.status_code == 200
-        assert len(filtered_default.json()) == 50
+        assert [p["player_id"] for p in filtered_default.json()] == player_ids
         assert filtered_default.headers["X-Total-Count"] == "55"
-        assert [p["player_id"] for p in filtered_default.json()] == player_ids[:50]
 
-        # Explicit larger limit and second page continue working.
+        # Explicit pagination (limit=50, limit=100, skip=50) and validation continue working.
+        page_50 = client.get("/players", params={"q": "DefPly_", "limit": 50})
+        assert page_50.status_code == 200
+        assert [p["player_id"] for p in page_50.json()] == player_ids[:50]
+        assert page_50.headers["X-Total-Count"] == "55"
+
         explicit_resp = client.get("/players", params={"q": "DefPly_", "limit": 100})
         assert explicit_resp.status_code == 200
         assert [p["player_id"] for p in explicit_resp.json()] == player_ids
@@ -1394,6 +1399,9 @@ def test_players_default_limit_50_with_larger_dataset(client, database):
         assert second_page.status_code == 200
         assert [p["player_id"] for p in second_page.json()] == player_ids[50:]
         assert second_page.headers["X-Total-Count"] == "55"
+
+        assert client.get("/players", params={"limit": 0}).status_code == 422
+        assert client.get("/players", params={"limit": 501}).status_code == 422
     finally:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM match_squads WHERE match_id = ANY(%s)", (match_ids,))
@@ -1402,7 +1410,7 @@ def test_players_default_limit_50_with_larger_dataset(client, database):
         conn.close()
 
 
-def test_matches_default_limit_50_with_larger_dataset(client, database):
+def test_matches_optional_limit_returns_full_dataset_temporarily(client, database):
     conn = psycopg2.connect(database)
     conn.autocommit = True
     match_ids = [980000 + i for i in range(1, 56)]
@@ -1415,21 +1423,26 @@ def test_matches_default_limit_50_with_larger_dataset(client, database):
                     (mid,),
                 )
 
-        # No params: capped at default limit 50, X-Total-Count reports full count (2 + 55 = 57).
-        default_resp = client.get("/matches")
+        # Temporary Stage 2 compatibility: no limit returns all matches (2 + 55 = 57).
+        default_resp = client.get("/matches", headers={"Origin": "http://localhost:5173"})
         assert default_resp.status_code == 200
-        assert len(default_resp.json()) == 50
+        assert len(default_resp.json()) == 57
         assert default_resp.headers["X-Total-Count"] == "57"
-        assert [m["match_id"] for m in default_resp.json()] == [1, 2, *match_ids[:48]]
+        assert [m["match_id"] for m in default_resp.json()] == [1, 2, *match_ids]
+        assert "x-total-count" in default_resp.headers.get("access-control-expose-headers", "").lower()
 
-        # Filtered without explicit limit: still capped at 50, X-Total-Count reports 55.
+        # Filtered without explicit limit returns all 55 matching rows.
         filtered_default = client.get("/matches", params={"season": "2025"})
         assert filtered_default.status_code == 200
-        assert len(filtered_default.json()) == 50
+        assert [m["match_id"] for m in filtered_default.json()] == match_ids
         assert filtered_default.headers["X-Total-Count"] == "55"
-        assert [m["match_id"] for m in filtered_default.json()] == match_ids[:50]
 
-        # Explicit larger limit and second page continue working.
+        # Explicit pagination (limit=50, limit=100, skip=50) and validation continue working.
+        page_50 = client.get("/matches", params={"season": "2025", "limit": 50})
+        assert page_50.status_code == 200
+        assert [m["match_id"] for m in page_50.json()] == match_ids[:50]
+        assert page_50.headers["X-Total-Count"] == "55"
+
         explicit_resp = client.get("/matches", params={"season": "2025", "limit": 100})
         assert explicit_resp.status_code == 200
         assert [m["match_id"] for m in explicit_resp.json()] == match_ids
@@ -1439,6 +1452,9 @@ def test_matches_default_limit_50_with_larger_dataset(client, database):
         assert second_page.status_code == 200
         assert [m["match_id"] for m in second_page.json()] == match_ids[50:]
         assert second_page.headers["X-Total-Count"] == "55"
+
+        assert client.get("/matches", params={"limit": 0}).status_code == 422
+        assert client.get("/matches", params={"limit": 201}).status_code == 422
     finally:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))

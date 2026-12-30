@@ -13,7 +13,9 @@ router = APIRouter()
 def get_matches(
     response: Response,
     skip: int = Query(default=0, ge=0, le=1000000),
-    limit: int = Query(default=50, ge=1, le=200),
+    # Temporary backward-compatible default for Stage 2 deployment: omit LIMIT
+    # when unspecified so the existing production frontend receives the full set.
+    limit: int | None = Query(default=None, ge=1, le=200),
     q: str | None = Query(default=None, min_length=1, max_length=100, pattern=r"\S"),
     season: str | None = Query(default=None, min_length=4, max_length=7, pattern=r"^\d{4}(/\d{2})?$"),
     team: str | None = Query(default=None, min_length=1, max_length=100, pattern=r"\S"),
@@ -43,7 +45,10 @@ def get_matches(
     total = query.count()
     response.headers["X-Total-Count"] = str(total)
 
-    return query.order_by(Match.match_id.asc()).offset(skip).limit(limit).all()
+    ordered = query.order_by(Match.match_id.asc()).offset(skip)
+    if limit is not None:
+        ordered = ordered.limit(limit)
+    return ordered.all()
 
 
 @router.get("/matches/{match_id}", response_model=MatchResponse)
