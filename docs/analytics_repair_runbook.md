@@ -1,52 +1,383 @@
-# Testing the repair on a disposable local PostgreSQL database
+# Analytics Repair & Schema Integrity Runbook (`001`–`005`)
 
-Run from the repository root. Needs PostgreSQL 16 or newer and Python 3.12.
-Nothing here touches Neon or Render.
+Authoritative operational guide for applying migrations `001` through `005`, backfilling raw Cricsheet fields, rebuilding derived statistics, verifying invariants, and deploying CricketIQ-AI safely.
+
+> [!IMPORTANT]
+> Nothing in this runbook modifies historical migration files. Always rehearse against a disposable local clone before running against persistent local `cricketiq` or production Neon. Do not run migrations from an unverified branch or skip preflight queries.
+
+---
+
+## 1. Python Runtime & Render Configuration
+
+- **Render runtime verification status:** **UNCONFIRMED from repository.** No `render.yaml`, `.python-version`, `runtime.txt`, `Dockerfile`, `Procfile`, or `pyproject.toml` exists in this repository, so the Python version configured on Render (dashboard setting or `PYTHON_VERSION` env var) cannot be verified from source control.
+- **Required check before deployment:** Open the Render service dashboard and record the exact Python version and build command. Confirm all pinned wheels in [requirements.txt](../backend/requirements.txt) (especially binary wheels: `numpy==2.5.1`, `pandas==3.0.5`, `psycopg2-binary==2.9.12`, `pydantic_core==2.46.4`, `SQLAlchemy==2.0.51`) install cleanly on that exact Python version.
+- **Local version discrepancy to note:** Earlier versions of this runbook cited Python `3.12` (available locally at `/opt/homebrew/bin/python3.12`). Steps 1–7A verified the suite and a clean venv install of `backend/requirements-dev.txt` (`504 passed`, `pip check` clean) on Python **`3.14.0`**. Confirm Render matches a verified runtime (and consider pinning `.python-version` or `render.yaml` in a future maintenance change).
+
+---
+
+## 2. Exact Forward-Only Migration Order
+
+Run strictly in this order. Every migration wraps its DDL in `BEGIN; SET LOCAL lock_timeout = '10s'; ... COMMIT;` and avoids `DROP ... CASCADE`.
+
+| Order | File | Purpose | Locks Acquired |
+|---:|---|---|---|
+| 1 | `backend/migrations/001_analytics_repair.sql` | Adds `deliveries.non_boundary`, `deliveries.delivery_seq`, `matches.match_date`; adds `uq_match_squads_match_name`, `uq_match_squads_match_player`, `uq_deliveries_position`; rebuilds `player_stats` matview from `player_match_stats` grouped by `player_id` with `uq_player_stats_player`. | `ACCESS EXCLUSIVE` on altered tables/matview, `SHARE` on index builds |
+| 2 | `backend/migrations/002_schema_integrity.sql` | Adds `NOT NULL` + composite `PRIMARY KEY (match_id, player_id)` on `match_squads` (reusing and renaming `uq_match_squads_match_player` to `match_squads_pkey`) and `player_of_match`. Preserves `uq_match_squads_match_name`. | `ACCESS EXCLUSIVE` on `match_squads`, `player_of_match` |
+| 3 | `backend/migrations/003_wicket_constraint.sql` | Widens `wickets_kind_of_wicket_check` from 12 values to 13 by adding `'retired not out'`. | `ACCESS EXCLUSIVE` on `wickets` |
+| 4 | `backend/migrations/004_statistics_integrity.sql` | Widens `player_match_stats.player_id` from `varchar(20)` to `text` (dropping/recreating `player_stats` safely without `CASCADE`, preserving metadata/grants/indexes/populated state) and adds 5 validated single-column `NO ACTION` FKs. | `SHARE ROW EXCLUSIVE` on `matches, players, teams, venues`; `ACCESS EXCLUSIVE` on `player_career_stats, player_match_stats, team_aliases, venue_aliases` (plus `player_stats` during drop/recreate) |
+| 5 | `backend/migrations/005_indexes.sql` | Adds 6 validated btree indexes (`idx_match_squads_player_id`, `idx_player_match_stats_player_match`, `idx_extras_breakdown_match_id`, `idx_powerplays_match_id`, `idx_matches_date_match_id_desc`, `idx_matches_season`). Non-`CONCURRENTLY` to remain transactional. | `SHARE` per indexed table |
+
+> [!CAUTION]
+> **DO NOT rerun `001_analytics_repair.sql` after `002_schema_integrity.sql`.**
+> Migration `002` promotes and renames `uq_match_squads_match_player` to `match_squads_pkey`. Line 12 of `001_analytics_repair.sql` executes `CREATE UNIQUE INDEX IF NOT EXISTS uq_match_squads_match_player ON match_squads (match_id, player_id);` — because the old name no longer exists, rerunning `001` silently recreates a **redundant duplicate unique index** alongside `match_squads_pkey` and breaks schema-alignment parity.
+>
+> Migrations `002`, `003`, `004`, and `005` are individually idempotent and safe to rerun after completion.
+
+### Handling Pre-Existing Orphans Before `004`
+
+- If the target DB passes all orphan preflight checks in Section 3, apply `001` → `002` → `003` → `004` → `005`, then backfill and rebuild statistics.
+- If `004` aborts because derived tables (`player_match_stats` or `player_career_stats`) contain orphan IDs from an old pre-repair load, **do not delete rows blindly or skip `004`**. Run `001` → `002` → `003`, then `backfill_from_raw.py` (dry run → `--apply`) and `generate_player_match_stats.py` (dry run → `--apply`), re-run Section 3 orphan checks, and then apply `004` → `005`.
+- Orphans in `team_aliases.canonical_name` or `venue_aliases.canonical_name` require manual review against `teams`/`venues` before `004` can proceed.
+
+---
+
+## 3. Read-Only Preflight SQL (Run Before Any Migration)
+
+Run against the target database in a read-only session (`psql "$TARGET_DB_URL" -v ON_ERROR_STOP=1 -c "SET default_transaction_read_only = on;" -f preflight.sql` or paste in a read-only transaction):
+
+```sql
+-- 1. Environment & PostgreSQL major version
+SELECT current_database(), current_schema(), current_setting('search_path') AS search_path, version();
+
+-- 2. Current migration-state markers (tables, columns, matview)
+SELECT c.relname, c.relkind, a.attname, format_type(a.atttypid, a.atttypmod) AS data_type, a.attnotnull
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid
+WHERE n.nspname = current_schema()
+  AND a.attnum > 0 AND NOT a.attisdropped
+  AND (
+      (c.relname = 'matches' AND a.attname = 'match_date')
+      OR (c.relname = 'deliveries' AND a.attname IN ('non_boundary', 'delivery_seq'))
+      OR (c.relname = 'match_squads' AND a.attname IN ('match_id', 'player_id', 'player_name'))
+      OR (c.relname = 'player_of_match' AND a.attname IN ('match_id', 'player_id', 'player_name'))
+      OR (c.relname = 'player_match_stats' AND a.attname = 'player_id')
+      OR (c.relname = 'player_stats')
+  )
+ORDER BY c.relname, a.attnum;
+
+-- 3. Existing constraints (PKs, FKs, CHECKs)
+SELECT c.relname, con.conname, con.contype, con.convalidated, pg_get_constraintdef(con.oid) AS def
+FROM pg_constraint con
+JOIN pg_class c ON c.oid = con.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = current_schema()
+  AND c.relname IN (
+      'match_squads', 'player_of_match', 'wickets',
+      'player_match_stats', 'player_career_stats', 'team_aliases', 'venue_aliases'
+  )
+ORDER BY c.relname, con.contype, con.conname;
+
+-- 4. Existing indexes on target tables and player_stats
+SELECT tablename, indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = current_schema()
+  AND tablename IN (
+      'matches', 'deliveries', 'match_squads', 'player_of_match',
+      'player_match_stats', 'extras_breakdown', 'powerplays', 'player_stats'
+  )
+ORDER BY tablename, indexname;
+
+-- 5. NULLs and duplicates (must all be 0 before 002)
+SELECT 'match_squads_null_ids' AS check_name, COUNT(*) AS bad
+FROM match_squads WHERE match_id IS NULL OR player_id IS NULL
+UNION ALL
+SELECT 'match_squads_dup_match_player_id', COUNT(*)
+FROM (SELECT match_id, player_id FROM match_squads GROUP BY 1, 2 HAVING COUNT(*) > 1) x
+UNION ALL
+SELECT 'match_squads_dup_match_player_name', COUNT(*)
+FROM (SELECT match_id, player_name FROM match_squads GROUP BY 1, 2 HAVING COUNT(*) > 1) x
+UNION ALL
+SELECT 'player_of_match_null_ids', COUNT(*)
+FROM player_of_match WHERE match_id IS NULL OR player_id IS NULL
+UNION ALL
+SELECT 'player_of_match_dup_match_player_id', COUNT(*)
+FROM (SELECT match_id, player_id FROM player_of_match GROUP BY 1, 2 HAVING COUNT(*) > 1) x;
+
+-- 6. Backfill completeness (non-zero expected before backfill; must be 0 before stats rebuild)
+SELECT 'matches_null_match_date' AS check_name, COUNT(*) AS count
+FROM matches WHERE match_date IS NULL; -- run after 001
+SELECT 'deliveries_null_delivery_seq' AS check_name, COUNT(*) AS count
+FROM deliveries WHERE delivery_seq IS NULL; -- run after 001
+
+-- 7. Orphan checks across all 5 foreign keys added by 004 (must all be 0 before 004)
+SELECT 'pms_orphan_match_id' AS check_name, COUNT(*) AS bad
+FROM player_match_stats c
+WHERE c.match_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM matches p WHERE p.match_id = c.match_id)
+UNION ALL
+SELECT 'pms_orphan_player_id', COUNT(*)
+FROM player_match_stats c
+WHERE c.player_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM players p WHERE p.player_id = c.player_id)
+UNION ALL
+SELECT 'pcs_orphan_player_id', COUNT(*)
+FROM player_career_stats c
+WHERE c.player_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM players p WHERE p.player_id = c.player_id)
+UNION ALL
+SELECT 'team_aliases_orphan_canon', COUNT(*)
+FROM team_aliases c
+WHERE c.canonical_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM teams p WHERE p.team_name = c.canonical_name)
+UNION ALL
+SELECT 'venue_aliases_orphan_canon', COUNT(*)
+FROM venue_aliases c
+WHERE c.canonical_name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM venues p WHERE p.venue_name = c.canonical_name);
+
+-- 8. Dependencies & blockers on player_match_stats.player_id and player_stats (must return 0 rows)
+SELECT 'depend_on_pms_player_id' AS kind, r.ev_class::regclass::text AS object_name
+FROM pg_depend d
+JOIN pg_rewrite r ON r.oid = d.objid
+JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.classid = 'pg_rewrite'::regclass
+  AND d.refobjid = to_regclass('player_match_stats')
+  AND a.attname = 'player_id'
+  AND r.ev_class NOT IN (to_regclass('player_match_stats'), to_regclass('player_stats'))
+UNION ALL
+SELECT 'depend_on_player_stats', r.ev_class::regclass::text
+FROM pg_depend d
+JOIN pg_rewrite r ON r.oid = d.objid
+WHERE d.classid = 'pg_rewrite'::regclass
+  AND d.refobjid = to_regclass('player_stats')
+  AND r.ev_class <> to_regclass('player_stats')
+UNION ALL
+SELECT 'fk_referencing_pms_player_id', con.conname
+FROM pg_constraint con
+JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = ANY(con.confkey)
+WHERE con.confrelid = to_regclass('player_match_stats')
+  AND con.contype = 'f'
+  AND a.attname = 'player_id'
+UNION ALL
+SELECT 'trigger_on_player_stats', t.tgname
+FROM pg_trigger t
+WHERE t.tgrelid = to_regclass('player_stats') AND NOT t.tgisinternal;
+
+-- 9. Check reloptions / custom tablespace / column ACLs on player_stats (must return 0 rows)
+SELECT c.relname, c.reloptions, c.reltablespace
+FROM pg_class c
+WHERE c.oid = to_regclass('player_stats') AND (c.reloptions IS NOT NULL OR c.reltablespace <> 0);
+
+SELECT a.attname, a.attacl
+FROM pg_attribute a
+WHERE a.attrelid = to_regclass('player_stats') AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL;
+```
+
+---
+
+## 4. Schema-State Verification Gates (Before & After Each Migration)
+
+| Migration | Must Be True **Before** | Confirm **After** |
+|---|---|---|
+| `001` | Baseline schema present (`matches`, `deliveries`, `match_squads`, `player_stats` without `player_id`). **Confirm `002` has NOT run (`match_squads_pkey` absent).** | `matches.match_date`, `deliveries.non_boundary`, `deliveries.delivery_seq`, `uq_match_squads_match_name`, `uq_match_squads_match_player`, `uq_deliveries_position`, `player_stats.player_id`, and `uq_player_stats_player` exist. |
+| `002` | `001` applied (`uq_match_squads_match_name` exists); Preflight #5 returns `0` for all 5 checks. | `match_squads_pkey (match_id, player_id)` and `player_of_match_pkey (match_id, player_id)` exist; `match_id` and `player_id` are `NOT NULL` on both tables; `uq_match_squads_match_name` preserved; `uq_match_squads_match_player` no longer exists separately. |
+| `003` | `wickets_kind_of_wicket_check` exists, `convalidated = true`, exact 12 baseline values (or already 13 values on rerun). | `wickets_kind_of_wicket_check` is `convalidated = true` with all 13 values including `'retired not out'`. |
+| `004` | `001` applied (`player_stats` has 7 post-`001` columns + `uq_player_stats_player`); Preflight #7 returns `0` orphans; Preflight #8 and #9 return `0` rows. Record Section 6 `player_stats` snapshot first. | `player_match_stats.player_id` is `text`; all 5 single-column FKs exist with `convalidated = true` and default `NO ACTION`; `player_stats` viewdef has no `s.player_id::text` cast; Section 6 snapshot matches exactly. |
+| `005` | `001` applied (`matches.match_date` exists) and `004` applied; no conflicting index names. | All 6 indexes exist with `indisvalid = true`, `indisunique = false`, exact columns, and `match_date DESC, match_id DESC` on `idx_matches_date_match_id_desc`. |
+
+---
+
+## 5. Backup, Disposable Clone Restoration & Full-Data Rehearsal
+
+### A. Take a Fresh Backup Before Touching Any Persistent DB
 
 ```bash
-# Python environment
+# Always create and verify a fresh backup immediately prior to migrations.
+pg_dump "$TARGET_DB_URL" -Fc --no-owner --no-acl -f "cricketiq_pre_001_005_$(date +%Y%m%d_%H%M%S).dump"
+shasum -a 256 cricketiq_pre_001_005_*.dump
+pg_restore --list cricketiq_pre_001_005_*.dump | head -n 40
+```
+
+On Neon, also create a named **database branch / restore point** before running migrations.
+
+### B. Rehearse on a Disposable Local PostgreSQL Server (Matching Neon Major Version)
+
+> [!TIP]
+> Rehearse against the **same PostgreSQL major version as Neon** before production execution, especially to verify `004_statistics_integrity.sql`'s normalized `pg_get_viewdef()` match against `player_stats` (PG 15/16/17/18 can differ in formatting/parentheses).
+
+```bash
+# Python environment (confirm Python version matches target runtime)
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements-dev.txt
 
-# A separate local database server on port 55432
+# Separate local PostgreSQL server on port 55432
 initdb -D /tmp/ciq-pg -U postgres --auth=trust
 pg_ctl -D /tmp/ciq-pg -o "-p 55432 -k /tmp -c listen_addresses=127.0.0.1" -l /tmp/ciq-pg.log start
 
-# 1. Regression tests (drops and recreates cricketiq_test)
-(cd backend && TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_test pytest -q tests)    # needs httpx and pytest from requirements-dev.txt
+# 1. Automated regression tests (drops and recreates cricketiq_test)
+(cd backend && TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_test pytest -q tests)
 
-# 2. Full-data rehearsal on the 4 August backup
+# 2. Restore backup into a disposable full-data database
 createdb -h 127.0.0.1 -p 55432 -U postgres cricketiq_full_test
 createuser -h 127.0.0.1 -p 55432 -U postgres sriram
-grep -vE '^\\(un)?restrict|transaction_timeout' cricketiq_backup_2026_08_04.sql |
-  psql -h 127.0.0.1 -p 55432 -U postgres -d cricketiq_full_test -q -v ON_ERROR_STOP=1
+
+# Option A: custom-format backup (.dump)
+pg_restore -h 127.0.0.1 -p 55432 -U postgres -d cricketiq_full_test --no-owner --exit-on-error cricketiq_pre_001_005_*.dump
+
+# Option B: plain SQL backup (e.g., 4 August backup)
+# grep -vE '^\\(un)?restrict|transaction_timeout' cricketiq_backup_2026_08_04.sql |
+#   psql -h 127.0.0.1 -p 55432 -U postgres -d cricketiq_full_test -q -v ON_ERROR_STOP=1
 
 export STATS_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_full_test
+
+# 3. Preflight + strict forward-only migration sequence
 psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/001_analytics_repair.sql
-python backend/scripts/Migration/backfill_from_raw.py            # dry run
+psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/002_schema_integrity.sql
+psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/003_wicket_constraint.sql
+# Capture Section 6 player_stats snapshot here before running 004.
+psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/004_statistics_integrity.sql
+# Compare Section 6 player_stats snapshot here after running 004.
+psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/migrations/005_indexes.sql
+
+# 4. Backfill and rebuild derived statistics (dry run first!)
+python backend/scripts/Migration/backfill_from_raw.py
 python backend/scripts/Migration/backfill_from_raw.py --apply
-python backend/scripts/Analytics/generate_player_match_stats.py          # dry run
+python backend/scripts/Analytics/generate_player_match_stats.py
 python backend/scripts/Analytics/generate_player_match_stats.py --apply
+psql "$STATS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ANALYZE;"
 unset STATS_DATABASE_URL
 
-# 3. Read-only verification against data/raw (must end with RESULT: PASS)
+# 5. Read-only verification against raw JSON (must end with RESULT: PASS)
 VERIFY_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_full_test \
   python backend/scripts/Verification/verify_against_raw.py
 
-# Stop the server when finished
+# 6. Stop disposable server when finished
 pg_ctl -D /tmp/ciq-pg stop
 ```
 
-## Expected counts (4 August backup)
+---
+
+## 6. `player_stats` Materialized View Preservation Verification (Before & After `004`)
+
+Run this identical read-only SQL **immediately before `004`** and **immediately after `004`**. Every field except `oid` and the removed `s.player_id::text` cast in `viewdef` must match verbatim.
+
+```sql
+-- Metadata, owner, populated state, grants, relation/column comments, indexes & index comments
+SELECT c.oid,
+       pg_get_userbyid(c.relowner) AS owner,
+       c.relispopulated AS is_populated,
+       obj_description(c.oid, 'pg_class') AS rel_comment,
+       (SELECT array_agg(concat_ws(':', a.grantee, a.privilege_type, a.is_grantable) ORDER BY 1)
+          FROM aclexplode(c.relacl) a) AS grants,
+       (SELECT array_agg(att.attname || ':' || col_description(c.oid, att.attnum) ORDER BY att.attnum)
+          FROM pg_attribute att
+         WHERE att.attrelid = c.oid AND att.attnum > 0 AND NOT att.attisdropped
+           AND col_description(c.oid, att.attnum) IS NOT NULL) AS col_comments,
+       (SELECT array_agg(concat_ws('|', idx.relname, i.indisvalid, i.indisunique, pg_get_indexdef(idx.oid), obj_description(idx.oid, 'pg_class'))
+                         ORDER BY idx.relname)
+          FROM pg_index i JOIN pg_class idx ON idx.oid = i.indexrelid
+         WHERE i.indrelid = c.oid) AS indexes
+FROM pg_class c
+WHERE c.oid = to_regclass('player_stats');
+
+-- Column names and types
+SELECT attnum, attname, format_type(atttypid, atttypmod) AS data_type
+FROM pg_attribute
+WHERE attrelid = to_regclass('player_stats') AND attnum > 0 AND NOT attisdropped
+ORDER BY attnum;
+
+-- Exact view definition (post-004 must no longer contain s.player_id::text)
+SELECT pg_get_viewdef(to_regclass('player_stats'), true);
+
+-- Exact contents checksum (run only when relispopulated = true)
+SELECT COUNT(*) AS row_count,
+       SUM(runs) AS total_runs,
+       SUM(balls_faced) AS total_balls,
+       SUM(fours) AS total_fours,
+       SUM(sixes) AS total_sixes,
+       SUM(strike_rate) AS sum_sr
+FROM player_stats;
+```
+
+---
+
+## 7. Post-Migration Reconciliation & Smoke Tests
+
+### Expected Counts (4 August Backup)
 
 | Table or value | Before | After |
-|---|---|---|
-| player_match_stats rows | 18,768 | 19,111 |
-| player_match_stats runs | 382,391 | 381,235 |
-| player_career_stats rows | 736 | 809 |
-| player_stats rows | 738 | 741 |
-| matches marked No Result | 25 | 9 |
+|---|---:|---:|
+| `player_match_stats` rows | `18,768` | `19,111` |
+| `player_match_stats` runs | `382,391` | `381,235` |
+| `player_career_stats` rows | `736` | `809` |
+| `player_stats` rows | `738` | `741` |
+| `matches` marked `'No Result'` | `25` | `9` |
 
-## Deployment order (not part of this phase)
+*(Raw Cricsheet reference verification via `verify_against_raw.py` must print `RESULT: PASS`.)*
 
-Migration, backfill, statistics rebuild, backend, frontend. The new backend needs the new columns.
+### Read-Only API Smoke Tests
+
+Replace `API_URL` with the local or deployed backend URL (e.g., `http://127.0.0.1:8000`). Confirm HTTP status codes, JSON shapes, and `X-Total-Count` CORS exposure:
+
+```bash
+export API_URL="http://127.0.0.1:8000"
+
+curl -fsS "$API_URL/" | head -c 200; echo
+curl -fsS "$API_URL/analytics/dashboard"; echo
+curl -fsS "$API_URL/analytics/top-batters?limit=5"; echo
+curl -fsS "$API_URL/analytics/top-bowlers"; echo
+curl -fsS "$API_URL/analytics/orange-cap"; echo
+curl -fsS "$API_URL/analytics/purple-cap"; echo
+curl -fsS "$API_URL/teams"; echo
+curl -fsS "$API_URL/teams/Royal%20Challengers%20Bengaluru"; echo
+
+# Pagination headers & CORS exposure
+curl -sSI -H "Origin: https://cricketiq-ai.netlify.app" "$API_URL/players?limit=50" | grep -iE "^HTTP/|access-control|x-total-count"
+curl -sSI -H "Origin: https://cricketiq-ai.netlify.app" "$API_URL/matches?limit=50&season=2025" | grep -iE "^HTTP/|access-control|x-total-count"
+
+# Match detail, child routes, scorecard (uses match_date & delivery_seq), player profile
+curl -fsS "$API_URL/matches/335987/scorecard" | head -c 400; echo
+curl -fsS "$API_URL/match-squads/335987" | head -c 200; echo
+curl -fsS "$API_URL/extras-breakdown/335987" | head -c 200; echo
+curl -fsS "$API_URL/player-of-match/335987"; echo
+curl -fsS "$API_URL/powerplays/335987"; echo
+curl -fsS "$API_URL/players/ba607b88/career"; echo
+
+# Negative validation & 404 checks (expect 404 and 422, never 500)
+curl -sS -o /dev/null -w "missing_match=%{http_code}\n" "$API_URL/matches/999999"
+curl -sS -o /dev/null -w "invalid_match=%{http_code}\n" "$API_URL/matches/0"
+```
+
+After running `ANALYZE;`, optionally verify planner usage of the 6 Step 6D indexes with read-only `EXPLAIN` (avoid claiming performance wins from synthetic 2-match fixtures).
+
+---
+
+## 8. Failure Recovery & Rollback Procedures
+
+- **Failure *during* any migration (`001`–`005`):** Each file runs in a single `BEGIN; ... COMMIT;` transaction. Any preflight failure, invalid-data exception, unexpected schema definition, or `lock_timeout` automatically rolls back the entire file with zero partial schema or data changes.
+  - **`lock_timeout` exceeded:** Inspect active blockers via `SELECT pid, state, wait_event_type, query FROM pg_stat_activity WHERE datname = current_database();`. Wait for or terminate idle-in-transaction blockers safely, then retry the same migration file during a low-traffic window.
+  - **Preflight data failure (NULLs, duplicates, orphans):** **Do not delete rows or bypass checks.** Inspect the offending rows read-only, reconcile against authoritative raw Cricsheet JSON (or run `backfill_from_raw.py` / `generate_player_match_stats.py` if derived tables are stale), re-run Section 3 preflight until all counts are `0`, then retry.
+  - **Unexpected constraint/index/view definition:** Inspect `pg_constraint`, `pg_indexes`, or `pg_get_viewdef('player_stats', true)`. Never force-drop objects without verifying dependents.
+- **Accidental rerun of `001_analytics_repair.sql` after `002`:** Verify `match_squads_pkey` exists on `(match_id, player_id)` via Section 3 query #3, then remove the redundant duplicate index: `DROP INDEX uq_match_squads_match_player;` (leaves `match_squads_pkey` and `uq_match_squads_match_name` intact).
+- **Failure *during* `backfill_from_raw.py` or `generate_player_match_stats.py`:** Both scripts run in one transaction and roll back completely on any mismatch or reconciliation failure (and default to dry run without `--apply`).
+- **Rollback *after* committed migrations:** These forward-only migrations have no automated `.down.sql` scripts.
+  1. **Full rollback:** Restore from the verified pre-migration `pg_dump` backup (or Neon branch / PITR restore point) and redeploy the matching backend revision.
+  2. **Targeted non-destructive rollback of `005` indexes only** (if an index causes unexpected write/plan issues): drop the specific `idx_*` index from `005` without touching data or constraints.
+  3. **Application/DB coupling:** Do **not** roll the database back past `001` while running backend revisions at or after `4c206d9` (ORM `Match.match_date` and `Delivery.{non_boundary,delivery_seq}`, plus `scorecard.py`/`team.py`/`player_profile.py`, require `001` columns).
+
+---
+
+## 9. Staged Deployment Sequence
+
+> [!WARNING]
+> **Repository history note:** In this repository, optional pagination (`limit=None` returning full arrays + `X-Total-Count`) and mandatory default pagination (`limit=50`) were both committed together inside `6fb9004` (current `HEAD` is `4c206d9`). There is **no separate commit/branch** on `main` exposing `limit=None` defaults. Before running Stage 2 independently, either cut a short-lived compatibility release toggling `/players` and `/matches` defaults back to `limit=None`, or schedule a brief coordinated backend+frontend cutover window for Stages 2–4 if the old frontend is immediately replaced.
+
+1. **Stage 1 — Database migrations & data repair:**
+   - Take fresh `pg_dump` + Neon branch/restore point.
+   - Verify Render runtime (Section 1) and run Section 3 read-only preflight.
+   - During a low-traffic window: run `001` → `002` → `003` → (Section 6 snapshot) → `004` → (compare snapshot) → `005` → `backfill_from_raw.py` (dry run → `--apply`) → `generate_player_match_stats.py` (dry run → `--apply`) → `ANALYZE;` → `verify_against_raw.py` (`RESULT: PASS`).
+2. **Stage 2 — Backward-compatible backend (optional pagination limits):**
+   - Deploy backend with `001`–`005` schema support, standardized error/CORS handling (`expose_headers=["X-Total-Count"]`), and **optional** `limit=None` on `GET /players` and `GET /matches` so the existing frontend continues receiving full datasets unchanged.
+   - Run Section 7 API smoke tests (including CORS `Access-Control-Expose-Headers: X-Total-Count`).
+3. **Stage 3 — Updated frontend (server-side pagination):**
+   - Deploy Netlify frontend sending `skip`, `limit`, `q`, `sort` and reading `X-Total-Count`.
+   - Verify live Players and Matches pages in browser: initial 50 rows, accurate total count, Previous/Next, page sizes 25/50/100, search/sort reset, empty state, and error/retry states.
+4. **Stage 4 — Backend default pagination limits enabled (`limit=50`):**
+   - Deploy `HEAD` backend enforcing default `limit=50` (max `500` on `/players`, max `200` on `/matches`).
+   - Re-run Section 7 smoke tests (confirming unpaginated `/players` and `/matches` return `<= 50` rows with full `X-Total-Count`) and verify Players/Matches pages stay healthy.
