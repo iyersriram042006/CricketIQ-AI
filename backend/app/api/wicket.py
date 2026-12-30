@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -10,7 +10,7 @@ router = APIRouter()
 
 @router.get("/wickets", response_model=list[WicketResponse])
 def get_wickets(
-    skip: int = Query(default=0, ge=0),
+    skip: int = Query(default=0, ge=0, le=1000000),
     limit: int = Query(default=100, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
@@ -24,7 +24,10 @@ def get_wickets(
 
 
 @router.get("/wickets/{wicket_id}", response_model=WicketResponse)
-def get_wicket(wicket_id: int, db: Session = Depends(get_db)):
+def get_wicket(
+    wicket_id: int = Path(..., ge=1, le=2147483647),
+    db: Session = Depends(get_db),
+):
     wicket = (
         db.query(Wicket)
         .filter(Wicket.wicket_id == wicket_id)

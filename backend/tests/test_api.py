@@ -1,4 +1,5 @@
 import psycopg2
+import pytest
 
 from app.api.scorecard import overs_notation
 
@@ -622,3 +623,248 @@ def test_powerplays_ordering(client, database):
             cur.execute("DELETE FROM powerplays WHERE match_id IN (900405, 900406)")
             cur.execute("DELETE FROM matches WHERE match_id IN (900405, 900406)")
         conn.close()
+
+
+@pytest.mark.parametrize(
+    "template, missing_status",
+    [
+        ("/matches/{id}", 404),
+        ("/matches/{id}/scorecard", 404),
+        ("/venues/{id}", 404),
+        ("/wickets/{id}", 404),
+        ("/match-squads/{id}", 200),
+        ("/extras-breakdown/{id}", 200),
+        ("/player-of-match/{id}", 200),
+        ("/powerplays/{id}", 200),
+    ],
+)
+@pytest.mark.parametrize("bad_id", ["0", "-1", "abc", "2147483648"])
+def test_int4_path_id_rejects_invalid_values(client, template, missing_status, bad_id):
+    assert client.get(template.format(id=bad_id)).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "template, missing_status",
+    [
+        ("/matches/{id}", 404),
+        ("/matches/{id}/scorecard", 404),
+        ("/venues/{id}", 404),
+        ("/wickets/{id}", 404),
+        ("/match-squads/{id}", 200),
+        ("/extras-breakdown/{id}", 200),
+        ("/player-of-match/{id}", 200),
+        ("/powerplays/{id}", 200),
+    ],
+)
+def test_int4_path_id_accepts_max_valid_missing_id(client, template, missing_status):
+    response = client.get(template.format(id="2147483647"))
+    assert response.status_code == missing_status
+    if missing_status == 200:
+        assert response.json() == []
+
+
+@pytest.mark.parametrize("bad_id", ["0", "-1", "abc", "9223372036854775808"])
+def test_delivery_id_rejects_invalid_values(client, bad_id):
+    assert client.get(f"/deliveries/{bad_id}").status_code == 422
+
+
+@pytest.mark.parametrize("valid_missing_id", ["2147483648", "9223372036854775807"])
+def test_delivery_id_accepts_bigint_missing_values(client, valid_missing_id):
+    response = client.get(f"/deliveries/{valid_missing_id}")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Delivery not found"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/deliveries", "/wickets", "/match-squads", "/extras-breakdown"],
+)
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"skip": -1},
+        {"skip": 1000001},
+        {"skip": "abc"},
+        {"limit": 0},
+        {"limit": -1},
+        {"limit": 1001},
+        {"limit": "abc"},
+    ],
+)
+def test_pagination_rejects_invalid_bounds(client, path, params):
+    assert client.get(path, params=params).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/deliveries", "/wickets", "/match-squads", "/extras-breakdown"],
+)
+def test_pagination_accepts_valid_boundaries_and_defaults(client, path):
+    default_resp = client.get(path)
+    assert default_resp.status_code == 200
+    assert isinstance(default_resp.json(), list)
+    assert len(default_resp.json()) <= 100
+
+    min_resp = client.get(path, params={"skip": 0, "limit": 1})
+    assert min_resp.status_code == 200
+    assert len(min_resp.json()) <= 1
+
+    max_resp = client.get(path, params={"skip": 1000000, "limit": 1000})
+    assert max_resp.status_code == 200
+    assert max_resp.json() == []
+
+
+@pytest.mark.parametrize("path", ["/players/search", "/teams/search"])
+@pytest.mark.parametrize("bad_q", ["", "   ", "\t\n", "x" * 101])
+def test_search_query_rejects_invalid_strings(client, path, bad_q):
+    assert client.get(path, params={"q": bad_q}).status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/players/search", "/teams/search"])
+@pytest.mark.parametrize("valid_q", ["a", "x" * 100])
+def test_search_query_accepts_length_boundaries(client, path, valid_q):
+    assert client.get(path, params={"q": valid_q}).status_code == 200
+
+
+@pytest.mark.parametrize("bad_name", ["%20", "%20%20%20", "%09", "x" * 101])
+def test_players_search_path_rejects_invalid_strings(client, bad_name):
+    assert client.get(f"/players/search/{bad_name}").status_code == 422
+
+
+@pytest.mark.parametrize("valid_name", ["a", "x" * 100])
+def test_players_search_path_accepts_length_boundaries(client, valid_name):
+    assert client.get(f"/players/search/{valid_name}").status_code == 200
+
+
+@pytest.mark.parametrize("param", ["player1", "player2"])
+@pytest.mark.parametrize("bad_value", ["", "   ", "\t\n", "x" * 65])
+def test_player_comparison_rejects_invalid_strings(client, param, bad_value):
+    params = {"player1": "a1", "player2": "b2"}
+    params[param] = bad_value
+    assert client.get("/player-comparison", params=params).status_code == 422
+
+
+@pytest.mark.parametrize("param", ["player1", "player2"])
+@pytest.mark.parametrize("valid_value", ["a", "x" * 64])
+def test_player_comparison_accepts_length_boundaries(client, param, valid_value):
+    params = {"player1": "a1", "player2": "b2"}
+    params[param] = valid_value
+    assert client.get("/player-comparison", params=params).status_code == 200
+
+
+@pytest.mark.parametrize("bad_bowler", ["", "   ", "\t\n", "x" * 101])
+def test_vs_bowler_rejects_invalid_bowler_strings(client, bad_bowler):
+    assert client.get("/players/a1/vs-bowler", params={"bowler": bad_bowler}).status_code == 422
+
+
+@pytest.mark.parametrize("valid_bowler", ["a", "x" * 100])
+def test_vs_bowler_accepts_bowler_length_boundaries(client, valid_bowler):
+    response = client.get("/players/a1/vs-bowler", params={"bowler": valid_bowler})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Bowler not found"
+
+
+@pytest.mark.parametrize("param", ["team1", "team2"])
+@pytest.mark.parametrize("bad_team", ["", "   ", "\t\n", "x" * 101])
+def test_team_comparison_rejects_invalid_strings(client, param, bad_team):
+    params = {"team1": "Reds", "team2": "Blues"}
+    params[param] = bad_team
+    assert client.get("/teams/compare", params=params).status_code == 422
+
+
+@pytest.mark.parametrize("param", ["team1", "team2"])
+@pytest.mark.parametrize("valid_team", ["a", "x" * 100])
+def test_team_comparison_accepts_length_boundaries(client, param, valid_team):
+    params = {"team1": "Reds", "team2": "Blues"}
+    params[param] = valid_team
+    response = client.get("/teams/compare", params=params)
+    assert response.status_code == 200
+    assert response.json() == {"matches": 0, "team1_wins": 0, "team2_wins": 0}
+
+
+def test_string_validation_preserves_whitespace_wildcards_and_self_comparisons(client):
+    # Leading/trailing whitespace is not trimmed.
+    assert client.get("/players/search", params={"q": " Harmeet "}).json() == []
+    assert client.get("/teams/search", params={"q": " Reds "}).json() == []
+    assert client.get("/players/search/%20Harmeet%20").json() == []
+    assert client.get("/players/a1/vs-bowler", params={"bowler": " b1 "}).status_code == 404
+
+    # SQL LIKE/ILIKE wildcard behavior is preserved.
+    assert len(client.get("/players/search", params={"q": "%"}).json()) > 0
+    assert len(client.get("/teams/search", params={"q": "%"}).json()) > 0
+
+    # Same-player and same-team comparisons remain allowed.
+    same_player = client.get("/player-comparison", params={"player1": "a1", "player2": "a1"})
+    assert same_player.status_code == 200
+    assert [p["player_id"] for p in same_player.json()] == ["a1"]
+
+    same_team = client.get("/teams/compare", params={"team1": "Reds", "team2": "Reds"})
+    assert same_team.status_code == 200
+    assert same_team.json() == {"matches": 0, "team1_wins": 0, "team2_wins": 0}
+
+
+PLAYER_ID_ROUTES = [
+    ("/players/{id}", {}, 404),
+    ("/players/{id}/profile", {}, 404),
+    ("/player/{id}", {}, 404),
+    ("/players/{id}/career", {}, 404),
+    ("/players/{id}/recent-innings", {}, 200),
+    ("/players/{id}/career-progression", {}, 200),
+    ("/players/{id}/opponents", {}, 200),
+    ("/players/{id}/season-stats", {}, 200),
+    ("/players/{id}/venues", {}, 200),
+    ("/players/{id}/vs-bowler", {"bowler": "b1"}, 404),
+]
+
+TEAM_NAME_ROUTES = [
+    ("/teams/{team}", 404, None),
+    ("/teams/{team}/stats", 200, []),
+    ("/teams/{team}/bowlers", 200, []),
+    ("/teams/{team}/recent-form", 200, []),
+    ("/teams/{team}/records", 200, {"highest_successful_chase": None}),
+]
+
+
+@pytest.mark.parametrize("template, params, missing_status", PLAYER_ID_ROUTES)
+@pytest.mark.parametrize("bad_id", ["%20", "%20%20%20", "%09", "x" * 65])
+def test_player_id_path_rejects_invalid_values(client, template, params, missing_status, bad_id):
+    assert client.get(template.format(id=bad_id), params=params).status_code == 422
+
+
+@pytest.mark.parametrize("template, params, missing_status", PLAYER_ID_ROUTES)
+@pytest.mark.parametrize("valid_missing_id", ["a", "x" * 64])
+def test_player_id_path_accepts_length_boundaries(client, template, params, missing_status, valid_missing_id):
+    response = client.get(template.format(id=valid_missing_id), params=params)
+    assert response.status_code == missing_status
+    if missing_status == 200:
+        assert response.json() == []
+
+
+@pytest.mark.parametrize("template, params, missing_status", PLAYER_ID_ROUTES)
+def test_player_id_path_accepts_existing_non_hex_id(client, template, params, missing_status):
+    assert client.get(template.format(id="a1"), params=params).status_code == 200
+
+
+@pytest.mark.parametrize("template, missing_status, missing_body", TEAM_NAME_ROUTES)
+@pytest.mark.parametrize("bad_team", ["%20", "%20%20%20", "%09", "x" * 101])
+def test_team_name_path_rejects_invalid_values(client, template, missing_status, missing_body, bad_team):
+    assert client.get(template.format(team=bad_team)).status_code == 422
+
+
+@pytest.mark.parametrize("template, missing_status, missing_body", TEAM_NAME_ROUTES)
+@pytest.mark.parametrize("valid_missing_team", ["a", "x" * 100])
+def test_team_name_path_accepts_length_boundaries(client, template, missing_status, missing_body, valid_missing_team):
+    response = client.get(template.format(team=valid_missing_team))
+    assert response.status_code == missing_status
+    if missing_body is not None:
+        assert response.json() == missing_body
+
+
+@pytest.mark.parametrize("template, missing_status, missing_body", TEAM_NAME_ROUTES)
+def test_team_name_path_accepts_existing_team(client, template, missing_status, missing_body):
+    assert client.get(template.format(team="Reds")).status_code == 200
+
+
+def test_path_params_are_not_trimmed(client):
+    assert client.get("/players/%20a1%20").status_code == 404
+    assert client.get("/teams/%20Reds%20").status_code == 404

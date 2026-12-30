@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -32,7 +32,7 @@ from fastapi import Query
 
 @router.get("/teams/search")
 def search_teams(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -60,8 +60,8 @@ def search_teams(
 
 @router.get("/teams/compare")
 def compare_teams(
-    team1: str,
-    team2: str,
+    team1: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
+    team2: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -111,7 +111,10 @@ def compare_teams(
 # ===========================
 
 @router.get("/teams/{team_name}")
-def get_team(team_name: str, db: Session = Depends(get_db)):
+def get_team(
+    team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     query = text("""
         SELECT
         ta.canonical_name AS team_name,
@@ -216,7 +219,10 @@ def get_team(team_name: str, db: Session = Depends(get_db)):
 # ===========================
 
 @router.get("/teams/{team_name}/stats")
-def get_team_stats(team_name: str, db: Session = Depends(get_db)):
+def get_team_stats(
+    team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     query = text(f"""
         SELECT
             p.player_name AS batter,
@@ -243,7 +249,10 @@ def get_team_stats(team_name: str, db: Session = Depends(get_db)):
 # ===========================
 
 @router.get("/teams/{team_name}/bowlers")
-def get_team_bowlers(team_name: str, db: Session = Depends(get_db)):
+def get_team_bowlers(
+    team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     query = text(f"""
         SELECT
             p.player_name AS bowler,
@@ -298,7 +307,7 @@ def get_team_bowlers(team_name: str, db: Session = Depends(get_db)):
 
 @router.get("/teams/{team_name}/recent-form")
 def get_team_recent_form(
-    team_name: str,
+    team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -357,7 +366,7 @@ def get_team_recent_form(
 
 @router.get("/teams/{team_name}/records")
 def get_team_records(
-    team_name: str,
+    team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""

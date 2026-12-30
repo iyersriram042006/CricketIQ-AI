@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,10 @@ router = APIRouter(tags=["Player Profile"])
 
 
 @router.get("/players/{player_id}/profile")
-def get_player(player_id: str, db: Session = Depends(get_db)):
+def get_player(
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     query = text("""
     SELECT
         p.player_id,
@@ -34,8 +37,8 @@ def get_player(player_id: str, db: Session = Depends(get_db)):
 
 @router.get("/player-comparison")
 def compare_players(
-    player1: str,
-    player2: str,
+    player1: str = Query(..., min_length=1, max_length=64, pattern=r"\S"),
+    player2: str = Query(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -66,7 +69,10 @@ def compare_players(
     return [dict(row._mapping) for row in result]
 
 @router.get("/player/{player_id}")
-def get_player_by_id(player_id: str, db: Session = Depends(get_db)):
+def get_player_by_id(
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     query = text("""
         SELECT
             player_id,
@@ -84,7 +90,7 @@ def get_player_by_id(player_id: str, db: Session = Depends(get_db)):
 
 @router.get("/players/{player_id}/career")
 def get_player_career(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -137,7 +143,7 @@ def get_player_career(
 
 @router.get("/players/{player_id}/recent-innings")
 def get_recent_innings(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -166,7 +172,7 @@ def get_recent_innings(
 
 @router.get("/players/{player_id}/career-progression")
 def get_career_progression(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -191,7 +197,7 @@ def get_career_progression(
 
 @router.get("/players/{player_id}/opponents")
 def get_opponent_stats(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -247,7 +253,7 @@ def get_opponent_stats(
 
 @router.get("/players/{player_id}/season-stats")
 def get_season_stats(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -307,7 +313,7 @@ def get_season_stats(
 
 @router.get("/players/{player_id}/venues")
 def get_venue_stats(
-    player_id: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -368,8 +374,8 @@ def get_venue_stats(
 
 @router.get("/players/{player_id}/vs-bowler")
 def get_vs_bowler(
-    player_id: str,
-    bowler: str,
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
+    bowler: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     player_exists = db.execute(

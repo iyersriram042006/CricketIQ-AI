@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -14,7 +14,10 @@ def get_matches(db: Session = Depends(get_db)):
 
 
 @router.get("/matches/{match_id}", response_model=MatchResponse)
-def get_match(match_id: int, db: Session = Depends(get_db)):
+def get_match(
+    match_id: int = Path(..., ge=1, le=2147483647),
+    db: Session = Depends(get_db),
+):
     match = db.query(Match).filter(Match.match_id == match_id).first()
 
     if match is None:

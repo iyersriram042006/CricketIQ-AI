@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,10 @@ def overs_notation(legal_by_over: dict) -> str:
 
 
 @router.get("/matches/{match_id}/scorecard")
-def scorecard(match_id: int, db: Session = Depends(get_db)):
+def scorecard(
+    match_id: int = Path(..., ge=1, le=2147483647),
+    db: Session = Depends(get_db),
+):
     params = {"id": match_id}
 
     def rows(sql):

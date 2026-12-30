@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -31,7 +31,7 @@ from sqlalchemy import text
 
 @router.get("/players/search")
 def search_players(
-    q: str = Query(..., min_length=1),
+    q: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
     query = text("""
@@ -54,7 +54,10 @@ def search_players(
 
 
 @router.get("/players/search/{name}", response_model=list[PlayerResponse])
-def search_player(name: str, db: Session = Depends(get_db)):
+def search_player(
+    name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     players = (
         _players_who_appeared(db)
         .filter(func.lower(Player.player_name).contains(name.lower()))
@@ -66,7 +69,10 @@ def search_player(name: str, db: Session = Depends(get_db)):
 
 
 @router.get("/players/{player_id}", response_model=PlayerResponse)
-def get_player(player_id: str, db: Session = Depends(get_db)):
+def get_player(
+    player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
     player = (
         db.query(Player)
         .filter(Player.player_id == player_id)
