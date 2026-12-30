@@ -15,7 +15,9 @@ test.describe("Step 2D theme and font foundation", () => {
     });
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Cricket. Beyond the Scorecard." }),
+    ).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
     // Preloaded local fonts loaded HTTP 200
@@ -32,7 +34,9 @@ test.describe("Step 2D theme and font foundation", () => {
     // Default system preference = light
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Cricket. Beyond the Scorecard." }),
+    ).toBeVisible();
 
     const lightTokens = await page.evaluate(() => {
       const root = document.documentElement;
@@ -92,7 +96,9 @@ test.describe("Step 2D theme and font foundation", () => {
     // Stored explicit "light" overrides dark OS and persists across reload
     await page.evaluate(() => window.localStorage.setItem("ciq-theme", "light"));
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Cricket. Beyond the Scorecard." }),
+    ).toBeVisible();
     const persistedLight = await page.evaluate(() => ({
       hasLight: document.documentElement.classList.contains("light"),
       pref: document.documentElement.getAttribute("data-theme-preference"),

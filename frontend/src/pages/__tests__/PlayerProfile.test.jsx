@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import api from "../../services/api";
@@ -11,8 +11,10 @@ import {
   SEASON_STATS_FIXTURE,
   VENUE_STATS_FIXTURE,
   createAxiosError,
+  createDeferred,
 } from "../../test/fixtures";
 import { renderWithRouter } from "../../test/renderWithRouter";
+import { buildCareerProgression } from "../../utils/playerProgression";
 
 function mockPlayerEndpoints(overrides = {}) {
   const counts = {};
@@ -33,13 +35,13 @@ function mockPlayerEndpoints(overrides = {}) {
 
 function renderProfile(playerId = "ba607b88") {
   return renderWithRouter(<PlayerProfile />, {
-    route: `/players/${playerId}`,
+    route: `/players/${encodeURIComponent(playerId)}`,
     path: "/players/:playerId",
   });
 }
 
 describe("PlayerProfile page", () => {
-  it("fetches all 6 endpoints, renders stats, handles out true/false/null, and preserves 0 vs null", async () => {
+  it("fetches all 6 endpoints, renders all career/milestone/breakdown stats with en-US formatting, handles out true/false/null, and preserves 0 vs null", async () => {
     const { counts } = mockPlayerEndpoints({
       "/players/ba607b88/career": () =>
         Promise.resolve({
@@ -53,8 +55,14 @@ describe("PlayerProfile page", () => {
 
     renderProfile();
 
-    expect(await screen.findByText("V Kohli")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "V Kohli" })).toBeInTheDocument();
     expect(screen.getByText("Player ID: ba607b88")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Players" })).toHaveAttribute(
+      "href",
+      "/players",
+    );
+    expect(screen.getByText("Batting Profile")).toBeInTheDocument();
+
     expect(Object.keys(counts).sort()).toEqual([
       "/players/ba607b88/career",
       "/players/ba607b88/career-progression",
@@ -63,6 +71,11 @@ describe("PlayerProfile page", () => {
       "/players/ba607b88/season-stats",
       "/players/ba607b88/venues",
     ]);
+
+    // Career batting stats include innings & balls_faced and en-US grouping
+    expect(screen.getByText("9,336")).toBeInTheDocument();
+    expect(screen.getByText("6,926")).toBeInTheDocument();
+    expect(screen.getByText("274")).toBeInTheDocument();
 
     // Recent innings dismissal semantics: false -> '*' & Not Out; true -> Out; null -> '–' (no '*')
     expect(await screen.findByText("75*")).toBeInTheDocument();
@@ -73,9 +86,11 @@ describe("PlayerProfile page", () => {
     expect(screen.getAllByText("–").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("0").length).toBeGreaterThanOrEqual(2);
 
-    // Other sections rendered
+    // Other sections rendered with en-US grouping
     expect(await screen.findByText("Punjab Kings")).toBeInTheDocument();
+    expect(screen.getByText("1,217")).toBeInTheDocument();
     expect(await screen.findByText("M Chinnaswamy Stadium")).toBeInTheDocument();
+    expect(screen.getByText("3,448")).toBeInTheDocument();
     expect(screen.getByText("165.85")).toBeInTheDocument();
   });
 
@@ -99,7 +114,7 @@ describe("PlayerProfile page", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("V Kohli")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "V Kohli" })).toBeInTheDocument();
     expect(counts["/players/missing/career"]).toBe(3);
   });
 
@@ -142,7 +157,7 @@ describe("PlayerProfile page", () => {
       });
 
       const { unmount } = renderProfile();
-      expect(await screen.findByText("V Kohli")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 2, name: "V Kohli" })).toBeInTheDocument();
       expect(await screen.findByText(target.error)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Retry" }));
@@ -168,8 +183,78 @@ describe("PlayerProfile page", () => {
     expect(signals.every((s) => s.aborted)).toBe(true);
   });
 
-  it.todo("known defect: Batting Breakdown is nested inside Career Milestones 3-column grid (PlayerProfile.jsx:344-458)");
-  it.todo("known defect: playerId is not passed through encodeURIComponent when building API URLs");
-  it.todo("known defect: career.player_name is rendered directly without null-safe formatStat");
-  it.todo("known defect: cumulative progression loop increments match index even when null-runs entries are skipped");
+  it("renders Batting Breakdown as a sibling section, not nested inside Career Milestones", async () => {
+    mockPlayerEndpoints();
+    renderProfile();
+
+    const milestones = await screen.findByTestId("career-milestones-section");
+    const breakdown = screen.getByTestId("batting-breakdown-section");
+    expect(milestones.contains(breakdown)).toBe(false);
+    expect(breakdown.contains(milestones)).toBe(false);
+    expect(within(milestones).getByText("Hundreds")).toBeInTheDocument();
+    expect(within(breakdown).getByText("Fours")).toBeInTheDocument();
+    expect(within(breakdown).getByText("Dot Balls")).toBeInTheDocument();
+  });
+
+  it("URL-encodes playerId across all 6 API requests", async () => {
+    const { counts } = mockPlayerEndpoints({
+      "/players/id%2Fwith%20space/career": () => Promise.resolve({ data: PLAYER_CAREER_FIXTURE }),
+      "/players/id%2Fwith%20space/recent-innings": () => Promise.resolve({ data: [] }),
+      "/players/id%2Fwith%20space/career-progression": () => Promise.resolve({ data: [] }),
+      "/players/id%2Fwith%20space/opponents": () => Promise.resolve({ data: [] }),
+      "/players/id%2Fwith%20space/season-stats": () => Promise.resolve({ data: [] }),
+      "/players/id%2Fwith%20space/venues": () => Promise.resolve({ data: [] }),
+    });
+
+    renderProfile("id/with space");
+    expect(await screen.findByRole("heading", { level: 2, name: "V Kohli" })).toBeInTheDocument();
+    expect(Object.keys(counts).sort()).toEqual([
+      "/players/id%2Fwith%20space/career",
+      "/players/id%2Fwith%20space/career-progression",
+      "/players/id%2Fwith%20space/opponents",
+      "/players/id%2Fwith%20space/recent-innings",
+      "/players/id%2Fwith%20space/season-stats",
+      "/players/id%2Fwith%20space/venues",
+    ]);
+  });
+
+  it("renders null career.player_name safely with en-dash '–'", async () => {
+    mockPlayerEndpoints({
+      "/players/ba607b88/career": () =>
+        Promise.resolve({ data: { ...PLAYER_CAREER_FIXTURE, player_name: null } }),
+    });
+
+    renderProfile();
+    const heading = await screen.findByRole("heading", { level: 2, name: "–" });
+    expect(heading).toBeInTheDocument();
+  });
+
+  it("uses dense cumulative progression indexing when null runs are skipped", async () => {
+    // Direct transformation verification
+    expect(buildCareerProgression(CAREER_PROGRESSION_FIXTURE)).toEqual([
+      { match: 1, season: "2007/08", runs: 1 },
+      { match: 2, season: "2007/08", runs: 24 },
+    ]);
+
+    // Rendered profile chart aria-label reflects only the 2 valid innings
+    mockPlayerEndpoints();
+    renderProfile();
+    expect(
+      await screen.findByRole("img", {
+        name: "Line chart showing cumulative career runs across 2 innings",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("ignores stale responses after unmount during delayed requests", async () => {
+    const delayed = createDeferred();
+    vi.spyOn(api, "get").mockImplementation((url) => {
+      if (url.endsWith("/career")) return delayed.promise;
+      return Promise.resolve({ data: [] });
+    });
+
+    const { unmount } = renderProfile();
+    unmount();
+    delayed.resolve({ data: PLAYER_CAREER_FIXTURE });
+  });
 });

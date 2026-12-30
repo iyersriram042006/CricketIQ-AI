@@ -1,22 +1,42 @@
 import { useEffect, useState } from "react";
-import api from "../services/api";
-import ErrorBanner from "./ErrorBanner";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import api from "../services/api";
+import {
+  CHART_SERIES_COLORS,
+  getChartAxisProps,
+  getChartGridProps,
+  getChartTooltipProps,
+} from "../utils/chartTheme";
+import {
+  formatNumber,
   formatStat,
   getApiErrorMessage,
   getPlayerRowKey,
   isCanceledError,
   isObjectArray,
 } from "../utils/errors";
-
+import ErrorBanner from "./ErrorBanner";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+  Card,
+  EmptyState,
+  LoadingSkeleton,
+  SectionHeader,
+  Select,
+} from "./ui";
+
+const LIMIT_OPTIONS = [
+  { value: 5, label: "Top 5" },
+  { value: 10, label: "Top 10" },
+  { value: 20, label: "Top 20" },
+];
 
 function TopBattersChart() {
   const [data, setData] = useState([]);
@@ -69,37 +89,44 @@ function TopBattersChart() {
         }))
     : [];
 
+  const xAxisProps = getChartAxisProps({
+    interval: chartData.length > 8 ? "preserveStartEnd" : 0,
+    angle: chartData.length > 6 ? -25 : 0,
+    textAnchor: chartData.length > 6 ? "end" : "middle",
+    height: chartData.length > 6 ? 64 : 36,
+  });
+
+  const yAxisProps = getChartAxisProps({
+    width: 56,
+    tickFormatter: (val) => formatNumber(val),
+  });
+
+  const gridProps = getChartGridProps();
+  const tooltipProps = getChartTooltipProps({
+    formatter: (value) => [formatNumber(value), "Runs"],
+    labelFormatter: (_, payload) => formatStat(payload?.[0]?.payload?.batter),
+  });
+
   return (
-    <div className="mt-10 rounded-xl bg-gray-900 p-6">
-
-      <div className="mb-6 flex items-center justify-between">
-
-        <h2 className="text-3xl font-bold">
-          Top Run Scorers
-        </h2>
-
-        <div className="flex items-center gap-3">
-
-          <span>Show</span>
-
-          <select
+    <Card as="section" padding="md" className="flex flex-col gap-5">
+      <SectionHeader
+        title="Top Run Scorers"
+        description="All-time cumulative runs comparison"
+        actions={
+          <Select
+            id="top-batters-limit"
+            name="top-batters-limit"
+            label="Show"
+            inline
             value={limit}
+            options={LIMIT_OPTIONS}
             onChange={(e) => setLimit(Number(e.target.value))}
-            className="rounded-lg bg-slate-800 px-3 py-2 text-white"
-          >
-            <option value={5}>Top 5</option>
-            <option value={10}>Top 10</option>
-            <option value={20}>Top 20</option>
-          </select>
-
-        </div>
-
-      </div>
+          />
+        }
+      />
 
       {loading && (
-        <div className="rounded-lg bg-slate-800 p-6 text-slate-300">
-          Loading chart...
-        </div>
+        <LoadingSkeleton variant="block" label="Loading chart..." className="h-[340px]" />
       )}
 
       {!loading && error && (
@@ -110,31 +137,44 @@ function TopBattersChart() {
       )}
 
       {!loading && !error && chartData.length === 0 && (
-        <div className="rounded-lg bg-slate-800 p-6 text-slate-300">
-          No batting chart data available.
-        </div>
+        <EmptyState title="No batting chart data available." />
       )}
 
       {!loading && !error && chartData.length > 0 && (
-        <ResponsiveContainer width="100%" height={400}>
-          <BarChart data={chartData}>
-            <XAxis
-              dataKey="chartKey"
-              tickFormatter={(key) => {
-                const match = chartData.find((item) => item.chartKey === key);
-                return formatStat(match?.batter);
-              }}
-            />
-            <YAxis />
-            <Tooltip
-              labelFormatter={(_, payload) => formatStat(payload?.[0]?.payload?.batter)}
-            />
-            <Bar dataKey="runs" />
-          </BarChart>
-        </ResponsiveContainer>
+        <div
+          className="w-full min-w-0"
+          role="img"
+          aria-label={`Bar chart showing top ${chartData.length} all-time run scorers`}
+        >
+          <ResponsiveContainer width="100%" height={340} minWidth={0}>
+            <BarChart
+              data={chartData}
+              margin={{ top: 12, right: 12, left: 4, bottom: 8 }}
+            >
+              <CartesianGrid {...gridProps} />
+              <XAxis
+                dataKey="chartKey"
+                {...xAxisProps}
+                tickFormatter={(key) => {
+                  const match = chartData.find((item) => item.chartKey === key);
+                  return formatStat(match?.batter);
+                }}
+              />
+              <YAxis {...yAxisProps} />
+              <Tooltip {...tooltipProps} />
+              <Bar
+                dataKey="runs"
+                name="Runs"
+                fill={CHART_SERIES_COLORS[0]}
+                radius={[6, 6, 0, 0]}
+                maxBarSize={52}
+                isAnimationActive={false}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
-
-    </div>
+    </Card>
   );
 }
 

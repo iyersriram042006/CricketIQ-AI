@@ -1,7 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../services/api";
 import ErrorBanner from "./ErrorBanner";
 import {
+  Badge,
+  Card,
+  EmptyState,
+  LoadingSkeleton,
+  PlayerAvatar,
+  ResponsiveTable,
+  SectionHeader,
+} from "./ui";
+import {
+  formatNumber,
   formatStat,
   getApiErrorMessage,
   getPlayerRowKey,
@@ -9,120 +20,173 @@ import {
   isObjectArray,
 } from "../utils/errors";
 
-function TopBowlersTable() {
-  const [bowlers, setBowlers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+function TopBowlersTable({
+  data,
+  loading: controlledLoading,
+  error: controlledError,
+  onRetry: controlledRetry,
+  heading = "Top 10 Bowlers",
+}) {
+  const headingId = useId();
+  const isControlled =
+    data !== undefined ||
+    controlledLoading !== undefined ||
+    controlledError !== undefined;
+
+  const [internalBowlers, setInternalBowlers] = useState([]);
+  const [internalLoading, setInternalLoading] = useState(!isControlled);
+  const [internalError, setInternalError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    if (isControlled) return undefined;
+
     const controller = new AbortController();
     let active = true;
 
-    setBowlers([]);
-    setLoading(true);
-    setError(null);
+    setInternalBowlers([]);
+    setInternalLoading(true);
+    setInternalError(null);
 
     api
       .get("/analytics/top-bowlers", { signal: controller.signal })
       .then((res) => {
         if (!active) return;
         if (!isObjectArray(res.data)) {
-          setError("Unable to load data. Please try again.");
+          setInternalError("Unable to load data. Please try again.");
           return;
         }
-        setBowlers(res.data);
+        setInternalBowlers(res.data);
       })
       .catch((err) => {
         if (!active || isCanceledError(err)) return;
-        setError(getApiErrorMessage(err, "Top bowlers"));
+        setInternalError(getApiErrorMessage(err, "Top bowlers"));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setInternalLoading(false);
       });
 
     return () => {
       active = false;
       controller.abort();
     };
-  }, [reloadKey]);
+  }, [isControlled, reloadKey]);
 
-  if (loading) {
-    return (
-      <div className="mt-10 rounded-xl bg-gray-900 p-6 text-white">
-        Loading...
-      </div>
-    );
-  }
+  const bowlers = isControlled ? (Array.isArray(data) ? data : []) : internalBowlers;
+  const loading = isControlled ? Boolean(controlledLoading) : internalLoading;
+  const error = isControlled ? controlledError : internalError;
+  const handleRetry = isControlled
+    ? controlledRetry
+    : () => setReloadKey((prev) => prev + 1);
 
-  if (error) {
-    return (
-      <div className="mt-10 rounded-xl bg-gray-900 p-6 text-white">
-        <h2 className="mb-4 text-3xl font-bold">
-          Top 10 Bowlers
-        </h2>
-        <ErrorBanner
-          message={error}
-          onRetry={() => setReloadKey((prev) => prev + 1)}
-        />
-      </div>
-    );
-  }
+  const maxWickets = bowlers.reduce((max, item) => {
+    if (
+      typeof item?.wickets === "number" &&
+      Number.isFinite(item.wickets) &&
+      item.wickets > max
+    ) {
+      return item.wickets;
+    }
+    return max;
+  }, 0);
 
   return (
-    <div className="mt-10 rounded-xl bg-gray-900 p-6">
+    <Card as="section" aria-labelledby={headingId} padding="md" className="flex flex-col gap-5">
+      <SectionHeader
+        id={headingId}
+        title={heading}
+        description="Career cumulative bowling rankings"
+        actions={<Badge variant="secondary">All-Time</Badge>}
+      />
 
-      <h2 className="mb-6 text-3xl font-bold">
-        Top 10 Bowlers
-      </h2>
-
-      {bowlers.length === 0 ? (
-        <p className="text-slate-300">
-          No bowling statistics available.
-        </p>
-      ) : (
-        <table className="w-full">
-
-          <thead>
-            <tr className="border-b border-gray-700">
-              <th className="py-3 text-left">#</th>
-              <th className="text-left">Bowler</th>
-              <th className="text-right">Matches</th>
-              <th className="text-right">Wickets</th>
-            </tr>
-          </thead>
-
-          <tbody>
-
-            {bowlers.map((bowler, index) => (
-
-              <tr
-                key={getPlayerRowKey(bowler.player_id, bowler.bowler, index)}
-                className="border-b border-gray-800 hover:bg-gray-800"
-              >
-
-                <td className="py-3">{index + 1}</td>
-
-                <td>{formatStat(bowler.bowler)}</td>
-
-                <td className="text-right">
-                  {formatStat(bowler.matches)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(bowler.wickets)}
-                </td>
-
-              </tr>
-
-            ))}
-
-          </tbody>
-
-        </table>
+      {loading && (
+        <LoadingSkeleton variant="table" rows={5} label="Loading top bowlers..." />
       )}
 
-    </div>
+      {!loading && error && (
+        <ErrorBanner message={error} onRetry={handleRetry} />
+      )}
+
+      {!loading && !error && bowlers.length === 0 && (
+        <EmptyState title="No bowling statistics available." />
+      )}
+
+      {!loading && !error && bowlers.length > 0 && (
+        <ResponsiveTable label={`${heading} table`}>
+          <table className="w-full min-w-[300px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-border-subtle bg-surface-low text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                <th scope="col" className="w-10 px-3 py-2.5 text-left">#</th>
+                <th scope="col" className="px-3 py-2.5 text-left">Bowler</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Matches</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Wickets</th>
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-border-subtle">
+              {bowlers.map((bowler, index) => {
+                const hasPlayerId =
+                  bowler.player_id !== null &&
+                  bowler.player_id !== undefined &&
+                  bowler.player_id !== "";
+                const ratio =
+                  maxWickets > 0 &&
+                  typeof bowler.wickets === "number" &&
+                  Number.isFinite(bowler.wickets) &&
+                  bowler.wickets > 0
+                    ? Math.min(100, (bowler.wickets / maxWickets) * 100)
+                    : 0;
+
+                return (
+                  <tr
+                    key={getPlayerRowKey(bowler.player_id, bowler.bowler, index)}
+                    className="transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-low"
+                  >
+                    <td className="px-3 py-3 font-mono text-xs font-semibold tabular-nums text-muted">
+                      {String(index + 1).padStart(2, "0")}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex min-w-0 flex-col gap-1.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <PlayerAvatar name={bowler.bowler} size="sm" decorative />
+                          {hasPlayerId ? (
+                            <Link
+                              to={`/players/${encodeURIComponent(String(bowler.player_id))}`}
+                              className="truncate font-semibold text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:text-secondary hover:underline"
+                            >
+                              {formatStat(bowler.bowler)}
+                            </Link>
+                          ) : (
+                            <span className="truncate font-semibold text-on-surface">
+                              {formatStat(bowler.bowler)}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="h-1 w-full overflow-hidden rounded-full bg-surface-container"
+                        >
+                          <div
+                            className="h-full rounded-full bg-secondary transition-[width] duration-[var(--ciq-duration-surface)]"
+                            style={{ width: `${ratio}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono tabular-nums text-on-surface-variant">
+                      {formatNumber(bowler.matches)}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono font-bold tabular-nums text-on-surface">
+                      {formatNumber(bowler.wickets)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </ResponsiveTable>
+      )}
+    </Card>
   );
 }
 

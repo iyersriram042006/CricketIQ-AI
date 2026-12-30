@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import api from "../../services/api";
@@ -20,6 +20,7 @@ import {
   createAxiosError,
   createDeferred,
 } from "../../test/fixtures";
+import { renderWithRouter } from "../../test/renderWithRouter";
 
 function mockEndpointMap(overrides = {}) {
   return vi.spyOn(api, "get").mockImplementation((url, config) => {
@@ -44,7 +45,7 @@ function mockEndpointMap(overrides = {}) {
 }
 
 describe("Dashboard and Analytics widgets", () => {
-  it("keeps Dashboard leaderboards visible when KPI request fails, and retries KPIs independently", async () => {
+  it("keeps Dashboard leaderboards and featured leaders visible when KPI request fails, and retries KPIs independently", async () => {
     const user = userEvent.setup();
     let kpiCalls = 0;
 
@@ -59,20 +60,33 @@ describe("Dashboard and Analytics widgets", () => {
       },
     });
 
-    render(<Dashboard />);
+    renderWithRouter(<Dashboard />, { route: "/" });
 
     expect(
       await screen.findByText("Unable to load data. Please try again."),
     ).toBeInTheDocument();
-    expect(await screen.findByText("V Kohli")).toBeInTheDocument();
-    expect(screen.getByText("YS Chahal")).toBeInTheDocument();
-    expect(screen.getByText("Mumbai Indians")).toBeInTheDocument();
-    // Canonical Pune Warriors logo now resolves; unmapped Zero Wins XI uses monogram fallback
-    expect(screen.getByRole("img", { name: "Pune Warriors" })).toBeInTheDocument();
-    expect(screen.getByText("Z")).toBeInTheDocument();
+
+    const featuredRegion = screen.getByRole("region", { name: "Featured leaders" });
+    expect(await within(featuredRegion).findByText("V Kohli")).toBeInTheDocument();
+    expect(within(featuredRegion).getByText("YS Chahal")).toBeInTheDocument();
+    expect(
+      within(featuredRegion).getByRole("link", { name: "V Kohli" }),
+    ).toHaveAttribute("href", "/players/ba607b88");
+    expect(
+      within(featuredRegion).getByRole("link", { name: "YS Chahal" }),
+    ).toHaveAttribute("href", "/players/bw000001");
+
+    const teamsSection = screen.getByRole("region", { name: "Top Teams" });
+    expect(
+      await within(teamsSection).findByRole("link", { name: "Mumbai Indians" }),
+    ).toHaveAttribute("href", "/teams/Mumbai%20Indians");
+    expect(
+      within(teamsSection).getByRole("img", { name: "Pune Warriors" }),
+    ).toBeInTheDocument();
+    expect(within(teamsSection).getByText("ZW")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("295732")).toBeInTheDocument();
+    expect(await screen.findByText("295,732")).toBeInTheDocument();
     const matchesCard = screen.getByText("Matches", { selector: "p" }).parentElement;
     const wicketsCard = screen.getByText("Wickets", { selector: "p" }).parentElement;
     expect(within(matchesCard).getByText("–")).toBeInTheDocument();
@@ -80,29 +94,43 @@ describe("Dashboard and Analytics widgets", () => {
     expect(kpiCalls).toBe(2);
   });
 
-  it("keeps Dashboard KPIs visible when a leaderboard fails and renders all Analytics sections", async () => {
+  it("displays all six en-US KPIs, hero CTA routes, independent bowler failure, and Analytics compatibility", async () => {
     mockEndpointMap({
       "/analytics/top-bowlers": () => Promise.reject(createAxiosError(503)),
     });
 
-    const { unmount } = render(<Dashboard />);
-    expect(await screen.findByText("1243")).toBeInTheDocument();
+    const { unmount } = renderWithRouter(<Dashboard />, { route: "/" });
+    expect(await screen.findByText("1,243")).toBeInTheDocument();
+    expect(screen.getByText("809")).toBeInTheDocument();
+    expect(screen.getByText("15")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.getByText("295,732")).toBeInTheDocument();
+    expect(screen.getByText("14,655")).toBeInTheDocument();
+
+    // Hero CTAs navigate to real routes
+    expect(screen.getByRole("link", { name: "Analytics" })).toHaveAttribute("href", "/analytics");
+    expect(screen.getByRole("link", { name: "Franchise Index" })).toHaveAttribute("href", "/teams");
+
+    const bowlersRegion = screen.getByRole("region", { name: "Top 10 Bowlers" });
     expect(
-      await screen.findByText(
+      await within(bowlersRegion).findByText(
         "Service temporarily unavailable. Please try again shortly.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("V Kohli")).toBeInTheDocument();
+
+    const battersSection = screen.getByRole("region", { name: "Top 10 Batters" });
+    expect(within(battersSection).getByText("V Kohli")).toBeInTheDocument();
     unmount();
 
+    // Analytics remains fully functional with shared widgets
     mockEndpointMap();
-    render(<Analytics />);
-    expect(await screen.findByText("Top 10 Batters")).toBeInTheDocument();
-    expect(await screen.findByText("Top 10 Bowlers")).toBeInTheDocument();
+    renderWithRouter(<Analytics />, { route: "/analytics" });
+    expect(await screen.findByRole("heading", { name: "Top 10 Batters" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Top 10 Bowlers" })).toBeInTheDocument();
     expect(await screen.findByText("🟠 Orange Cap")).toBeInTheDocument();
-    expect(await screen.findByText("🟣 Purple Cap")).toBeInTheDocument();
-    expect(await screen.findByText("Top Teams")).toBeInTheDocument();
-    expect(screen.getByText("Top Run Scorers")).toBeInTheDocument();
+    expect(screen.getByText("🟣 Purple Cap")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Top Teams" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Top Run Scorers" })).toBeInTheDocument();
   });
 
   it("handles empty, malformed, error, retry, and 0 vs null values across all leaderboard components", async () => {
@@ -152,7 +180,7 @@ describe("Dashboard and Analytics widgets", () => {
         .mockResolvedValueOnce({ data: [] })
         .mockResolvedValueOnce({ data });
 
-      const { unmount } = render(<Component />);
+      const { unmount } = renderWithRouter(<Component />);
       expect(
         await screen.findByText("Unable to load data. Please try again."),
       ).toBeInTheDocument();
@@ -161,7 +189,7 @@ describe("Dashboard and Analytics widgets", () => {
       expect(await screen.findByText(empty)).toBeInTheDocument();
       unmount();
 
-      const { unmount: unmount2 } = render(<Component />);
+      const { unmount: unmount2 } = renderWithRouter(<Component />);
       expect(await screen.findByText(present)).toBeInTheDocument();
       expect(screen.getAllByText("0").length).toBeGreaterThan(0);
       unmount2();
@@ -193,8 +221,9 @@ describe("Dashboard and Analytics widgets", () => {
       return Promise.reject(createAxiosError(500));
     });
 
-    render(<TopBattersChart />);
-    await user.selectOptions(screen.getByRole("combobox"), "20");
+    renderWithRouter(<TopBattersChart />);
+    const select = screen.getByLabelText("Show");
+    await user.selectOptions(select, "20");
 
     await act(async () => {
       second.resolve({ data: TOP_BATTERS_FIXTURE });
@@ -212,21 +241,51 @@ describe("Dashboard and Analytics widgets", () => {
     ).not.toBeInTheDocument();
 
     // Switch to Top 5 -> non-finite/null runs filtered -> empty state
-    await user.selectOptions(screen.getByRole("combobox"), "5");
+    await user.selectOptions(select, "5");
     expect(
       await screen.findByText("No batting chart data available."),
     ).toBeInTheDocument();
 
     // Switching back triggers error + retry
-    await user.selectOptions(screen.getByRole("combobox"), "10");
+    await user.selectOptions(select, "10");
     expect(
       await screen.findByText("Unable to load data. Please try again."),
     ).toBeInTheDocument();
     expect(spy).toHaveBeenCalledTimes(4);
   });
 
-  it.todo("known defect: TopBattersChart <Bar> omits fill color (renders pitch-black on dark card)");
-  it.todo("known defect: TopBowlersTable and TopBattersChart hardcode outer mt-10 causing grid misalignment");
-  it.todo("known defect: leaderboard tables lack overflow-x-auto wrappers and populated root text-white");
-  it.todo("known defect: TopBattersChart <select> lacks id, name, or accessible label");
+  it("renders TopBattersChart with accessible labeled select and semantic series fill token", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ data: TOP_BATTERS_FIXTURE });
+    const { container } = renderWithRouter(<TopBattersChart />);
+
+    expect(await screen.findByRole("img", { name: /Bar chart showing top 2/ })).toBeInTheDocument();
+    const select = screen.getByLabelText("Show");
+    expect(select).toHaveAttribute("id", "top-batters-limit");
+    expect(select).toHaveAttribute("name", "top-batters-limit");
+    // Chart root must not hardcode outer mt-10 spacing
+    expect(container.firstElementChild.className).not.toContain("mt-10");
+  });
+
+  it("removes outer mt-10 from TopBowlersTable and wraps all 3 leaderboards in ResponsiveTable without hardcoded text-white", async () => {
+    mockEndpointMap();
+
+    const { container: battersContainer } = renderWithRouter(<TopBattersTable />);
+    expect(
+      await within(battersContainer).findByRole("region", { name: "Top 10 Batters table" }),
+    ).toHaveClass("overflow-x-auto");
+    expect(battersContainer.firstElementChild.className).not.toContain("text-white");
+
+    const { container: bowlersContainer } = renderWithRouter(<TopBowlersTable />);
+    expect(
+      await within(bowlersContainer).findByRole("region", { name: "Top 10 Bowlers table" }),
+    ).toHaveClass("overflow-x-auto");
+    expect(bowlersContainer.firstElementChild.className).not.toContain("mt-10");
+    expect(bowlersContainer.firstElementChild.className).not.toContain("text-white");
+
+    const { container: teamsContainer } = renderWithRouter(<TopTeamsTable />);
+    expect(
+      await within(teamsContainer).findByRole("region", { name: "Top Teams table" }),
+    ).toHaveClass("overflow-x-auto");
+    expect(teamsContainer.firstElementChild.className).not.toContain("text-white");
+  });
 });

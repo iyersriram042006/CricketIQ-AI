@@ -5,6 +5,7 @@ import api from "../../services/api";
 import Players from "../Players";
 import {
   PLAYERS_LIST_FIXTURE,
+  createAxiosError,
   createCancelError,
   createDeferred,
   createNetworkError,
@@ -80,7 +81,7 @@ describe("Players page", () => {
     );
   });
 
-  it("debounces search 300ms, omits whitespace-only q, and preserves literal %, _, \\", async () => {
+  it("debounces search 300ms, omits whitespace-only q, combines search with sort, and preserves literal %, _, \\", async () => {
     vi.useFakeTimers();
     const getSpy = vi.spyOn(api, "get").mockResolvedValue(okPlayers());
 
@@ -113,6 +114,15 @@ describe("Players page", () => {
       }),
     );
     expect(input).toHaveAttribute("maxLength", "100");
+
+    // Combined search and descending sort keeps q and sets sort=desc at skip=0
+    fireEvent.click(screen.getByRole("button", { name: "A → Z" }));
+    expect(getSpy).toHaveBeenLastCalledWith(
+      "/players",
+      expect.objectContaining({
+        params: { skip: 0, limit: 50, sort: "desc", q: "100%_\\" },
+      }),
+    );
   });
 
   it("ignores out-of-order responses even when mocked requests ignore cancellation", async () => {
@@ -184,7 +194,9 @@ describe("Players page", () => {
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("Failed to load players. Please try again."),
+      await screen.findByText(
+        "Connection error. Please check your network and try again.",
+      ),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
@@ -203,8 +215,56 @@ describe("Players page", () => {
     expect(capturedSignal.aborted).toBe(true);
   });
 
-  it.todo("known defect: uses generic error string and inline banner instead of getApiErrorMessage and ErrorBanner");
-  it.todo("known defect: PlayerTable uses <tr onClick> instead of keyboard-accessible <Link>");
+  it("uses getApiErrorMessage and shared ErrorBanner (role=alert) and retries with preserved query/sort/page", async () => {
+    const user = userEvent.setup();
+    const getSpy = vi
+      .spyOn(api, "get")
+      .mockResolvedValueOnce(okPlayers())
+      .mockRejectedValueOnce(createAxiosError(503))
+      .mockResolvedValueOnce(okPlayers());
+
+    renderWithRouter(<Players />, { route: "/players" });
+    await screen.findByText("V Kohli");
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Service temporarily unavailable. Please try again shortly.",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("V Kohli")).toBeInTheDocument();
+    expect(getSpy).toHaveBeenLastCalledWith(
+      "/players",
+      expect.objectContaining({
+        params: { skip: 50, limit: 50, sort: "asc" },
+      }),
+    );
+  });
+
+  it("renders accessible player-card profile links with URL-encoded player IDs and no clickable table rows", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(
+      okPlayers(
+        [
+          { player_id: "ba607b88", player_name: "V Kohli" },
+          { player_id: "id/with space", player_name: "Special Player" },
+        ],
+        "2",
+      ),
+    );
+
+    renderWithRouter(<Players />, { route: "/players" });
+
+    const kohliLink = await screen.findByRole("link", { name: /V Kohli/ });
+    expect(kohliLink).toHaveAttribute("href", "/players/ba607b88");
+    expect(kohliLink).toHaveTextContent("ba607b88");
+    expect(kohliLink).toHaveTextContent("VK");
+
+    const specialLink = screen.getByRole("link", { name: /Special Player/ });
+    expect(specialLink).toHaveAttribute("href", "/players/id%2Fwith%20space");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
   it("uses standardized en-dash '–' for unknown total", async () => {
     vi.spyOn(api, "get").mockRejectedValueOnce(createNetworkError());
     renderWithRouter(<Players />, { route: "/players" });

@@ -1,0 +1,140 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { installMockApi } from "./helpers/mockApi.js";
+
+const VIEWPORTS = [
+  { width: 1440, height: 900, label: "1440x900" },
+  { width: 1280, height: 800, label: "1280x800" },
+  { width: 1024, height: 768, label: "1024x768" },
+  { width: 768, height: 1024, label: "768x1024" },
+  { width: 390, height: 844, label: "390x844" },
+  { width: 320, height: 568, label: "320x568" },
+];
+
+const THEMES = ["light", "dark"];
+const OUTPUT_ROOT = path.resolve("test-artifacts/step2i-player-profile");
+const overflowResults = [];
+
+test.describe("Step 2I Player Profile redesign — themes, chart SVG stroke, wrapper removal, and 12-capture matrix", () => {
+  test.beforeAll(() => {
+    fs.mkdirSync(OUTPUT_ROOT, { recursive: true });
+  });
+
+  test.afterAll(() => {
+    fs.writeFileSync(
+      path.join(OUTPUT_ROOT, "overflow-report.json"),
+      JSON.stringify(overflowResults, null, 2),
+      "utf8",
+    );
+  });
+
+  test("removes dark compatibility wrapper on /players/:playerId, resolves Recharts line stroke in both themes, and preserves data across theme switch", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const apiSpy = await installMockApi(page);
+
+    await page.goto("/players/ba607b88");
+    await expect(page.getByRole("heading", { level: 1, name: "Player Profile" })).toBeVisible();
+    await expect(page.getByText("V Kohli").first()).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: /Line chart showing cumulative career runs/ }),
+    ).toBeVisible();
+
+    const profileHasDarkWrapper = await page.evaluate(() => {
+      const inner = document.querySelector("#main-content")?.firstElementChild;
+      return Boolean(inner?.className?.includes("bg-slate-950"));
+    });
+    expect(profileHasDarkWrapper).toBe(false);
+
+    const lineSelector = ".recharts-line-curve";
+    await expect(page.locator(lineSelector).first()).toBeVisible();
+    await page.getByRole("radio", { name: "Light theme" }).first().click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains("light")))
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.locator(lineSelector).first().evaluate((el) => getComputedStyle(el).stroke),
+      )
+      .toBe("rgb(0, 75, 211)");
+
+    const reqCountBefore = apiSpy.requests.length;
+
+    await page.getByRole("radio", { name: "Dark theme" }).first().click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.classList.contains("dark")))
+      .toBe(true);
+    await expect
+      .poll(() =>
+        page.locator(lineSelector).first().evaluate((el) => getComputedStyle(el).stroke),
+      )
+      .toBe("rgb(96, 165, 250)");
+    expect(apiSpy.requests.length).toBe(reqCountBefore);
+
+    // Unmigrated route retains temporary dark wrapper
+    await page.goto("/teams");
+    await expect(page.getByText("Total Teams: 5")).toBeVisible();
+    const teamsHasDarkWrapper = await page.evaluate(() => {
+      const inner = document.querySelector("#main-content")?.firstElementChild;
+      return Boolean(inner?.className?.includes("bg-slate-950"));
+    });
+    expect(teamsHasDarkWrapper).toBe(true);
+
+    apiSpy.assertClean();
+  });
+
+  for (const theme of THEMES) {
+    for (const vp of VIEWPORTS) {
+      test(`${theme} ${vp.label} — player-profile`, async ({ page }) => {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.addInitScript((t) => {
+          window.localStorage.setItem("ciq-theme", t);
+        }, theme);
+        const apiSpy = await installMockApi(page);
+
+        await page.goto("/players/ba607b88");
+        await expect(page.getByRole("heading", { level: 1, name: "Player Profile" })).toBeVisible();
+        await expect(page.getByText("M Chinnaswamy Stadium")).toBeVisible();
+        await expect(
+          page.getByRole("img", { name: /Line chart showing cumulative career runs/ }),
+        ).toBeVisible();
+        await page.waitForTimeout(150);
+
+        const measurement = await page.evaluate(() => {
+          const innerWidth = window.innerWidth;
+          const scrollWidth = document.documentElement.scrollWidth;
+          const header = document.querySelector("header");
+          const footer = document.querySelector("footer");
+          const headerRight = header ? Math.round(header.getBoundingClientRect().right) : 0;
+          const footerRight = footer ? Math.round(footer.getBoundingClientRect().right) : 0;
+          return {
+            innerWidth,
+            scrollWidth,
+            overflow: Math.max(0, scrollWidth - innerWidth),
+            headerRight,
+            footerRight,
+            shellOverflow: Math.max(headerRight, footerRight) > innerWidth + 1,
+          };
+        });
+
+        expect(measurement.overflow).toBe(0);
+        expect(measurement.shellOverflow).toBe(false);
+
+        overflowResults.push({
+          theme,
+          viewport: vp.label,
+          ...measurement,
+        });
+
+        await page.screenshot({
+          path: path.join(OUTPUT_ROOT, `${theme}-${vp.label}.png`),
+          fullPage: true,
+        });
+
+        apiSpy.assertClean();
+      });
+    }
+  }
+});

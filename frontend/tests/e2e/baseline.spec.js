@@ -5,7 +5,7 @@ const ALL_ROUTES = [
   {
     name: "dashboard",
     path: "/",
-    heading: "Dashboard",
+    heading: "Cricket. Beyond the Scorecard.",
     marker: "V Kohli",
   },
   {
@@ -94,7 +94,7 @@ test.describe("Baseline functional E2E regression suite", () => {
       ["Teams", "/teams", "Total Teams: 5"],
       ["Matches", "/matches", "Total Matches: 60"],
       ["Analytics", "/analytics", "Top Run Scorers"],
-      ["Dashboard", "/", "295732"],
+      ["Dashboard", "/", "295,732"],
     ];
 
     for (const [linkName, expectedPath, marker] of primaryChecks) {
@@ -270,7 +270,7 @@ test.describe("Baseline functional E2E regression suite", () => {
 
     await page.goto("/players/ba607b88");
     await expect(page.getByText("Loading season statistics...")).toBeVisible();
-    await expect(page.getByText("V Kohli")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "V Kohli" })).toBeVisible();
     await expect(page.getByText("No opponent statistics available.")).toBeVisible();
     await expect(page.getByText("Unable to load data. Please try again.")).toBeVisible();
     await expect(page.getByText("75*")).toBeVisible();

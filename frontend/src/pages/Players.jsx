@@ -1,11 +1,23 @@
 import { useEffect, useState } from "react";
-import axios from "axios";
+import { ArrowDownZA, ArrowUpAZ, Users } from "lucide-react";
 
 import api, { parseTotalCount } from "../services/api";
+import ErrorBanner from "../components/ErrorBanner";
 import Pagination from "../components/Pagination";
-import PlayerTable from "../components/PlayerTable";
 import SearchBar from "../components/SearchBar";
-import { MISSING_VALUE, formatNumber, isObjectArray } from "../utils/errors";
+import PlayerCardGrid from "../components/players/PlayerCardGrid";
+import {
+  Button,
+  Card,
+  EmptyState,
+} from "../components/ui";
+import {
+  MISSING_VALUE,
+  formatNumber,
+  getApiErrorMessage,
+  isCanceledError,
+  isObjectArray,
+} from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -94,12 +106,12 @@ function Players() {
         setTotal(totalCount);
       })
       .catch((err) => {
-        if (!active || axios.isCancel(err) || err?.code === "ERR_CANCELED") {
+        if (!active || isCanceledError(err)) {
           return;
         }
         setPlayers([]);
         setTotal(null);
-        setError("Failed to load players. Please try again.");
+        setError(getApiErrorMessage(err, "Players"));
       })
       .finally(() => {
         if (active) {
@@ -123,60 +135,123 @@ function Players() {
     setPage(1);
   };
 
+  const handleClearSearch = () => {
+    setSearch("");
+  };
+
+  const hasActiveSearch = debouncedSearch.trim().length > 0;
+  const totalPages = total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null;
+
   return (
-    <div className="text-white">
-      <h1 className="mb-2 text-5xl font-bold">Players</h1>
+    <div className="flex min-w-0 flex-col gap-6">
+      <Card as="section" padding="lg" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+            Historical Player Index
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
+            Players
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-on-surface-variant sm:text-base">
+            Browse the player directory. Search by name or sort alphabetically to open any player profile.
+          </p>
+        </div>
 
-      <p className="mb-6 text-slate-400">
-        Total Players: {total !== null ? formatNumber(total) : MISSING_VALUE}
-      </p>
+        <div className="shrink-0 rounded-lg border border-border-subtle bg-surface-low px-4 py-3 sm:text-right">
+          <p className="font-mono text-sm font-semibold tabular-nums text-on-surface sm:text-base">
+            Total Players: {total !== null ? formatNumber(total) : MISSING_VALUE}
+          </p>
+          {totalPages !== null && !error && (
+            <p className="mt-0.5 text-xs text-muted tabular-nums">
+              Page {formatNumber(page)} of {formatNumber(totalPages)}
+            </p>
+          )}
+        </div>
+      </Card>
 
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="flex-1">
+      <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
           <SearchBar
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onClear={handleClearSearch}
             placeholder="Search player..."
             maxLength={MAX_SEARCH_LENGTH}
+            ariaLabel="Search player"
           />
         </div>
 
-        <button
-          type="button"
-          onClick={handleToggleSort}
-          className="rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-700"
-        >
-          {ascending ? "A → Z" : "Z → A"}
-        </button>
-      </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            onClick={handleToggleSort}
+            title={ascending ? "Sorting ascending (A to Z). Click for Z to A." : "Sorting descending (Z to A). Click for A to Z."}
+            className="w-full sm:w-auto"
+          >
+            {ascending ? (
+              <ArrowUpAZ size={16} aria-hidden="true" />
+            ) : (
+              <ArrowDownZA size={16} aria-hidden="true" />
+            )}
+            <span>{ascending ? "A → Z" : "Z → A"}</span>
+          </Button>
+        </div>
+      </Card>
 
       {loading && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          Loading players...
+        <div
+          role="status"
+          aria-busy="true"
+          aria-live="polite"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        >
+          <span className="sr-only">Loading players...</span>
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <div
+              key={idx}
+              aria-hidden="true"
+              className="flex min-h-[68px] items-center gap-3 rounded-lg border border-border-subtle bg-surface-low px-4 py-3"
+            >
+              <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-surface-container" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="h-4 w-3/4 animate-pulse rounded bg-surface-container" />
+                <div className="h-3 w-1/3 animate-pulse rounded bg-surface-container" />
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
       {!loading && error && (
-        <div className="rounded-xl border border-red-700 bg-red-950/60 p-6 text-red-200">
-          <p className="mb-4">{error}</p>
-          <button
-            type="button"
-            onClick={() => setReloadKey((prev) => prev + 1)}
-            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
-          >
-            Retry
-          </button>
-        </div>
+        <ErrorBanner
+          message={error}
+          onRetry={() => setReloadKey((prev) => prev + 1)}
+        />
       )}
 
       {!loading && !error && players.length === 0 && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          No players found.
-        </div>
+        <EmptyState
+          icon={Users}
+          title="No players found."
+          description={
+            hasActiveSearch
+              ? "Try a different name or clear the search filter."
+              : "No players are currently available."
+          }
+          action={
+            hasActiveSearch ? (
+              <Button variant="secondary" size="md" onClick={handleClearSearch}>
+                Clear search
+              </Button>
+            ) : null
+          }
+        />
       )}
 
       {!loading && !error && players.length > 0 && (
-        <PlayerTable players={players} />
+        <PlayerCardGrid players={players} />
       )}
 
       {!error && total !== null && (

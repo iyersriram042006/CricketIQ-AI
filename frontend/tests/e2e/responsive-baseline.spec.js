@@ -11,7 +11,7 @@ const VIEWPORTS = [
 ];
 
 const ROUTES = [
-  { name: "dashboard", path: "/", marker: "295732" },
+  { name: "dashboard", path: "/", marker: "295,732" },
   { name: "players", path: "/players", marker: "Total Players: 60" },
   { name: "player-profile", path: "/players/ba607b88", marker: "M Chinnaswamy Stadium" },
   { name: "teams", path: "/teams", marker: "Royal Challengers Bengaluru" },

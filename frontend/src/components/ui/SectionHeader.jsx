@@ -1,5 +1,6 @@
 function SectionHeader({
   as: Heading = "h2",
+  id = undefined,
   title,
   description = null,
   actions = null,
@@ -10,7 +11,7 @@ function SectionHeader({
       className={`flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between ${className}`}
     >
       <div className="min-w-0">
-        <Heading className="font-display text-lg font-bold tracking-tight text-on-surface sm:text-[22px]">
+        <Heading id={id} className="font-display text-lg font-bold tracking-tight text-on-surface sm:text-[22px]">
           {title}
         </Heading>
         {description && (
