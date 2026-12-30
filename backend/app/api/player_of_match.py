@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,10 +9,16 @@ router = APIRouter()
 
 
 @router.get("/player-of-match", response_model=list[PlayerOfMatchResponse])
-def get_player_of_match(db: Session = Depends(get_db)):
+def get_player_of_match(
+    skip: int = Query(default=0, ge=0, le=1000000),
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
     return (
         db.query(PlayerOfMatch)
         .order_by(PlayerOfMatch.match_id.asc(), PlayerOfMatch.player_id.asc())
+        .offset(skip)
+        .limit(limit)
         .all()
     )
 

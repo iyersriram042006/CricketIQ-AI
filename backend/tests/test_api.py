@@ -868,3 +868,543 @@ def test_team_name_path_accepts_existing_team(client, template, missing_status, 
 def test_path_params_are_not_trimmed(client):
     assert client.get("/players/%20a1%20").status_code == 404
     assert client.get("/teams/%20Reds%20").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "path, max_limit",
+    [
+        ("/players/search/a", 100),
+        ("/venues", 500),
+        ("/player-of-match", 1000),
+        ("/powerplays", 1000),
+    ],
+)
+@pytest.mark.parametrize("kind", ["skip_neg", "skip_over", "skip_str", "limit_zero", "limit_neg", "limit_over", "limit_str"])
+def test_step4a_pagination_rejects_invalid_bounds(client, path, max_limit, kind):
+    params = {
+        "skip_neg": {"skip": -1},
+        "skip_over": {"skip": 1000001},
+        "skip_str": {"skip": "abc"},
+        "limit_zero": {"limit": 0},
+        "limit_neg": {"limit": -1},
+        "limit_over": {"limit": max_limit + 1},
+        "limit_str": {"limit": "abc"},
+    }[kind]
+    assert client.get(path, params=params).status_code == 422
+
+
+def test_players_search_path_pagination(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    player_ids = [f"pp_{i:02d}" for i in range(1, 56)]
+    match_ids = [910000 + i for i in range(1, 56)]
+    try:
+        with conn.cursor() as cur:
+            for mid, pid in reversed(list(zip(match_ids, player_ids))):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    (mid,),
+                )
+                cur.execute(
+                    "INSERT INTO players (player_id, player_name) VALUES (%s, 'PagPly')",
+                    (pid,),
+                )
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
+                    "VALUES (%s, 'Reds', %s, 'PagPly')",
+                    (mid, pid),
+                )
+
+        default_page = client.get("/players/search/pagply").json()
+        assert len(default_page) == 50
+        assert [p["player_id"] for p in default_page] == player_ids[:50]
+
+        assert [p["player_id"] for p in client.get("/players/search/pagply", params={"limit": 1}).json()] == ["pp_01"]
+        assert [p["player_id"] for p in client.get("/players/search/pagply", params={"limit": 100}).json()] == player_ids
+
+        p1 = [p["player_id"] for p in client.get("/players/search/pagply", params={"skip": 0, "limit": 20}).json()]
+        p2 = [p["player_id"] for p in client.get("/players/search/pagply", params={"skip": 20, "limit": 20}).json()]
+        p3 = [p["player_id"] for p in client.get("/players/search/pagply", params={"skip": 40, "limit": 20}).json()]
+        assert (len(p1), len(p2), len(p3)) == (20, 20, 15)
+        assert not (set(p1) & set(p2)) and not (set(p2) & set(p3)) and not (set(p1) & set(p3))
+        assert p1 + p2 + p3 == player_ids
+
+        assert client.get("/players/search/pagply", params={"skip": 55, "limit": 10}).json() == []
+        assert client.get("/players/search/pagply", params={"skip": 1000000, "limit": 100}).json() == []
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM match_squads WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM players WHERE player_id = ANY(%s)", (player_ids,))
+        conn.close()
+
+
+def test_venues_pagination(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    venue_ids = [910000 + i for i in range(1, 106)]
+    try:
+        with conn.cursor() as cur:
+            for vid in reversed(venue_ids):
+                cur.execute(
+                    "INSERT INTO venues (venue_id, venue_name, city) VALUES (%s, %s, 'City')",
+                    (vid, f"Venue_{vid}"),
+                )
+
+        default_page = client.get("/venues").json()
+        assert len(default_page) == 100
+        assert [v["venue_id"] for v in default_page] == venue_ids[:100]
+
+        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 1}).json()] == [venue_ids[0]]
+        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 500}).json()] == venue_ids
+
+        p1 = [v["venue_id"] for v in client.get("/venues", params={"skip": 0, "limit": 40}).json()]
+        p2 = [v["venue_id"] for v in client.get("/venues", params={"skip": 40, "limit": 40}).json()]
+        p3 = [v["venue_id"] for v in client.get("/venues", params={"skip": 80, "limit": 40}).json()]
+        assert (len(p1), len(p2), len(p3)) == (40, 40, 25)
+        assert not (set(p1) & set(p2)) and not (set(p2) & set(p3)) and not (set(p1) & set(p3))
+        assert p1 + p2 + p3 == venue_ids
+
+        assert client.get("/venues", params={"skip": 105, "limit": 10}).json() == []
+        assert client.get("/venues", params={"skip": 1000000, "limit": 500}).json() == []
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM venues WHERE venue_id = ANY(%s)", (venue_ids,))
+        conn.close()
+
+
+def test_player_of_match_pagination(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    match_ids = [920000 + i for i in range(1, 106)]
+    try:
+        with conn.cursor() as cur:
+            for mid in reversed(match_ids):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    (mid,),
+                )
+                cur.execute(
+                    "INSERT INTO player_of_match (match_id, player_id, player_name) "
+                    "VALUES (%s, 'a1', 'Alpha')",
+                    (mid,),
+                )
+
+        default_page = client.get("/player-of-match").json()
+        assert len(default_page) == 100
+        assert [r["match_id"] for r in default_page] == match_ids[:100]
+
+        assert [r["match_id"] for r in client.get("/player-of-match", params={"limit": 1}).json()] == [match_ids[0]]
+        assert [r["match_id"] for r in client.get("/player-of-match", params={"limit": 1000}).json()] == match_ids
+
+        p1 = [r["match_id"] for r in client.get("/player-of-match", params={"skip": 0, "limit": 40}).json()]
+        p2 = [r["match_id"] for r in client.get("/player-of-match", params={"skip": 40, "limit": 40}).json()]
+        p3 = [r["match_id"] for r in client.get("/player-of-match", params={"skip": 80, "limit": 40}).json()]
+        assert (len(p1), len(p2), len(p3)) == (40, 40, 25)
+        assert not (set(p1) & set(p2)) and not (set(p2) & set(p3)) and not (set(p1) & set(p3))
+        assert p1 + p2 + p3 == match_ids
+
+        assert client.get("/player-of-match", params={"skip": 105, "limit": 10}).json() == []
+        assert client.get("/player-of-match", params={"skip": 1000000, "limit": 1000}).json() == []
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM player_of_match WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+        conn.close()
+
+
+def test_powerplays_pagination(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    match_ids = [930000 + i for i in range(1, 106)]
+    pp_ids = [930000 + i for i in range(1, 106)]
+    try:
+        with conn.cursor() as cur:
+            for mid, pid in reversed(list(zip(match_ids, pp_ids))):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    (mid,),
+                )
+                cur.execute(
+                    "INSERT INTO powerplays "
+                    "(powerplay_id, match_id, innings_number, from_over, to_over, powerplay_type) "
+                    "VALUES (%s, %s, 1, 0.1, 5.6, 'mandatory')",
+                    (pid, mid),
+                )
+
+        default_page = client.get("/powerplays").json()
+        assert len(default_page) == 100
+        assert [r["powerplay_id"] for r in default_page] == pp_ids[:100]
+
+        assert [r["powerplay_id"] for r in client.get("/powerplays", params={"limit": 1}).json()] == [pp_ids[0]]
+        assert [r["powerplay_id"] for r in client.get("/powerplays", params={"limit": 1000}).json()] == pp_ids
+
+        p1 = [r["powerplay_id"] for r in client.get("/powerplays", params={"skip": 0, "limit": 40}).json()]
+        p2 = [r["powerplay_id"] for r in client.get("/powerplays", params={"skip": 40, "limit": 40}).json()]
+        p3 = [r["powerplay_id"] for r in client.get("/powerplays", params={"skip": 80, "limit": 40}).json()]
+        assert (len(p1), len(p2), len(p3)) == (40, 40, 25)
+        assert not (set(p1) & set(p2)) and not (set(p2) & set(p3)) and not (set(p1) & set(p3))
+        assert p1 + p2 + p3 == pp_ids
+
+        assert client.get("/powerplays", params={"skip": 105, "limit": 10}).json() == []
+        assert client.get("/powerplays", params={"skip": 1000000, "limit": 1000}).json() == []
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM powerplays WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "path, params",
+    [
+        ("/players", {"skip": -1}),
+        ("/players", {"skip": 1000001}),
+        ("/players", {"limit": 0}),
+        ("/players", {"limit": 501}),
+        ("/players", {"q": ""}),
+        ("/players", {"q": "   "}),
+        ("/players", {"q": "x" * 101}),
+        ("/players", {"sort": "invalid"}),
+        ("/matches", {"skip": -1}),
+        ("/matches", {"skip": 1000001}),
+        ("/matches", {"limit": 0}),
+        ("/matches", {"limit": 201}),
+        ("/matches", {"q": ""}),
+        ("/matches", {"q": "   "}),
+        ("/matches", {"q": "x" * 101}),
+        ("/matches", {"season": "20"}),
+        ("/matches", {"season": "2026/2026"}),
+        ("/matches", {"season": "abcd"}),
+        ("/matches", {"season": "   "}),
+        ("/matches", {"team": ""}),
+        ("/matches", {"team": "   "}),
+        ("/matches", {"team": "x" * 101}),
+        ("/matches", {"venue": ""}),
+        ("/matches", {"venue": "   "}),
+        ("/matches", {"venue": "x" * 201}),
+    ],
+)
+def test_step4b_players_and_matches_reject_invalid_params(client, path, params):
+    assert client.get(path, params=params).status_code == 422
+
+
+def test_players_filter_sort_paginate_and_total_count(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    # Seed 6 matching players (including duplicate names) plus 1 unsquaded official.
+    seeded = [
+        ("sp_03", "Step4B_Beta"),
+        ("sp_01", "Step4B_Alpha"),
+        ("sp_04", "Step4B_Beta"),
+        ("sp_02", "Step4B_Alpha"),
+        ("sp_05", "Step4B_Gamma"),
+        ("sp_06", "Step4B_Delta"),
+    ]
+    match_ids = [940001 + i for i in range(len(seeded))]
+    player_ids = [pid for pid, _ in seeded] + ["sp_off"]
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO players (player_id, player_name) VALUES ('sp_off', 'Step4B_Official')"
+            )
+            for mid, (pid, pname) in zip(match_ids, seeded):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    (mid,),
+                )
+                cur.execute(
+                    "INSERT INTO players (player_id, player_name) VALUES (%s, %s)",
+                    (pid, pname),
+                )
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
+                    "VALUES (%s, 'Reds', %s, %s)",
+                    (mid, pid, pname),
+                )
+
+        # Unpaginated backward-compatible response returns complete eligible set + header.
+        full_resp = client.get("/players")
+        assert full_resp.status_code == 200
+        full_rows = full_resp.json()
+        assert int(full_resp.headers["X-Total-Count"]) == len(full_rows)
+        assert "sp_off" not in [p["player_id"] for p in full_rows]
+
+        # Valid pagination boundaries.
+        assert client.get("/players", params={"limit": 1}).status_code == 200
+        assert client.get("/players", params={"limit": 500}).status_code == 200
+        empty_max = client.get("/players", params={"skip": 1000000, "limit": 500})
+        assert empty_max.status_code == 200
+        assert empty_max.json() == []
+        assert int(empty_max.headers["X-Total-Count"]) == len(full_rows)
+
+        # Search filters before pagination and excludes official from both rows and X-Total-Count.
+        expected_asc = [pid for pid, _ in sorted(seeded, key=lambda item: (item[1], item[0]))]
+        expected_desc = [pid for pid, _ in sorted(seeded, key=lambda item: (item[1], item[0]), reverse=True)]
+
+        p1 = client.get("/players", params={"q": "step4b_", "sort": "asc", "skip": 0, "limit": 4})
+        p2 = client.get("/players", params={"q": "step4b_", "sort": "asc", "skip": 4, "limit": 4})
+        p3 = client.get("/players", params={"q": "step4b_", "sort": "asc", "skip": 6, "limit": 4})
+        assert p1.headers["X-Total-Count"] == "6"
+        assert p2.headers["X-Total-Count"] == "6"
+        assert p3.headers["X-Total-Count"] == "6"
+        ids1 = [p["player_id"] for p in p1.json()]
+        ids2 = [p["player_id"] for p in p2.json()]
+        assert (len(ids1), len(ids2), p3.json()) == (4, 2, [])
+        assert not (set(ids1) & set(ids2))
+        assert ids1 + ids2 == expected_asc
+
+        desc_resp = client.get("/players", params={"q": "step4b_", "sort": "desc"})
+        assert desc_resp.headers["X-Total-Count"] == "6"
+        assert [p["player_id"] for p in desc_resp.json()] == expected_desc
+
+        # CORS exposes X-Total-Count.
+        cors_resp = client.get("/players", headers={"Origin": "http://localhost:5173"})
+        assert cors_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        assert "x-total-count" in cors_resp.headers.get("access-control-expose-headers", "").lower()
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM match_squads WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM players WHERE player_id = ANY(%s)", (player_ids,))
+        conn.close()
+
+
+def test_matches_filters_null_venue_pagination_and_total_count(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    match_ids = [950001, 950002, 950003, 950004]
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO team_aliases (original_name, canonical_name) "
+                "VALUES ('OldAliasTeam', 'NewCanonicalTeam')"
+            )
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season) VALUES "
+                "(950004, 'OldAliasTeam', 'Kings', NULL, '2007/08'), "
+                "(950002, 'Kings', 'Lions', 'Eden Alpha', '2007/08'), "
+                "(950003, 'Lions', 'Kings', 'Wankhede Beta', '2025'), "
+                "(950001, 'NewCanonicalTeam', 'Lions', 'Eden Alpha', '2025')"
+            )
+
+        # Unpaginated backward-compatible request returns complete ordered set + header.
+        full_resp = client.get("/matches")
+        assert full_resp.status_code == 200
+        full_ids = [m["match_id"] for m in full_resp.json()]
+        assert full_ids == [1, 2, 950001, 950002, 950003, 950004]
+        assert full_resp.headers["X-Total-Count"] == "6"
+
+        # Pagination boundaries and consecutive non-overlapping pages.
+        assert client.get("/matches", params={"limit": 1}).status_code == 200
+        assert client.get("/matches", params={"limit": 200}).status_code == 200
+        p1 = client.get("/matches", params={"skip": 0, "limit": 4})
+        p2 = client.get("/matches", params={"skip": 4, "limit": 4})
+        p3 = client.get("/matches", params={"skip": 1000000, "limit": 200})
+        assert p1.headers["X-Total-Count"] == p2.headers["X-Total-Count"] == p3.headers["X-Total-Count"] == "6"
+        ids1 = [m["match_id"] for m in p1.json()]
+        ids2 = [m["match_id"] for m in p2.json()]
+        assert not (set(ids1) & set(ids2))
+        assert ids1 + ids2 == full_ids
+        assert p3.json() == []
+
+        # q searches team_1, team_2, venue (NULL-safe), and season.
+        assert [m["match_id"] for m in client.get("/matches", params={"q": "oldalias"}).json()] == [950004]
+        assert [m["match_id"] for m in client.get("/matches", params={"q": "kings"}).json()] == [950002, 950003, 950004]
+        assert [m["match_id"] for m in client.get("/matches", params={"q": "eden alpha"}).json()] == [950001, 950002]
+        assert [m["match_id"] for m in client.get("/matches", params={"q": "2007/08"}).json()] == [950002, 950004]
+
+        # Independent season (YYYY and YYYY/YY), raw team (no alias expansion), venue combined with AND.
+        assert [m["match_id"] for m in client.get("/matches", params={"season": "2007/08"}).json()] == [950002, 950004]
+        assert [m["match_id"] for m in client.get("/matches", params={"season": "2025"}).json()] == [950001, 950003]
+        assert [m["match_id"] for m in client.get("/matches", params={"team": "NewCanonicalTeam"}).json()] == [950001]
+        assert [m["match_id"] for m in client.get("/matches", params={"team": "OldAliasTeam"}).json()] == [950004]
+        assert [m["match_id"] for m in client.get("/matches", params={"venue": "Eden Alpha"}).json()] == [950001, 950002]
+
+        combined = client.get(
+            "/matches",
+            params={"q": "kings", "season": "2007/08", "team": "Kings", "venue": "Eden Alpha"},
+        )
+        assert combined.status_code == 200
+        assert [m["match_id"] for m in combined.json()] == [950002]
+        assert combined.headers["X-Total-Count"] == "1"
+
+        # Empty page still exposes accurate filtered X-Total-Count.
+        empty_filtered = client.get("/matches", params={"season": "2007/08", "skip": 2, "limit": 5})
+        assert empty_filtered.json() == []
+        assert empty_filtered.headers["X-Total-Count"] == "2"
+
+        # CORS exposes X-Total-Count.
+        cors_resp = client.get("/matches", headers={"Origin": "http://localhost:5173"})
+        assert cors_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        assert "x-total-count" in cors_resp.headers.get("access-control-expose-headers", "").lower()
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM team_aliases WHERE original_name = 'OldAliasTeam'")
+        conn.close()
+
+
+def test_players_and_matches_q_escapes_sql_wildcards(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    player_rows = [
+        ("lit_pct", "Play%er"),
+        ("lit_und", "Play_er"),
+        ("lit_bsl", "Play\\er"),
+        ("lit_pln", "PlayXer"),
+    ]
+    player_match_ids = [960001, 960002, 960003, 960004]
+    match_ids = [960001, 960002, 960003, 960004]
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season) VALUES "
+                "(960001, 'Team%One', 'Neutral', 'Plain Ground', '2026'), "
+                "(960002, 'Neutral', 'Team_Two', 'Plain Ground', '2026'), "
+                "(960003, 'Neutral', 'Neutral', 'Ground\\Three', '2026'), "
+                "(960004, 'TeamXOne', 'TeamYTwo', 'GroundZThree', '2026')"
+            )
+            for mid, (pid, pname) in zip(player_match_ids, player_rows):
+                cur.execute(
+                    "INSERT INTO players (player_id, player_name) VALUES (%s, %s)",
+                    (pid, pname),
+                )
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
+                    "VALUES (%s, 'Reds', %s, %s)",
+                    (mid, pid, pname),
+                )
+
+        # GET /players treats %, _, and \ as literal case-insensitive substrings.
+        for q_val, expected_id in [
+            ("%", "lit_pct"),
+            ("_", "lit_und"),
+            ("\\", "lit_bsl"),
+            ("play%e", "lit_pct"),
+            ("play_e", "lit_und"),
+            ("play\\e", "lit_bsl"),
+        ]:
+            resp = client.get("/players", params={"q": q_val})
+            assert resp.status_code == 200
+            assert resp.headers["X-Total-Count"] == "1"
+            assert [p["player_id"] for p in resp.json()] == [expected_id]
+
+        # GET /matches treats %, _, and \ as literal case-insensitive substrings.
+        for q_val, expected_mid in [
+            ("%", 960001),
+            ("_", 960002),
+            ("\\", 960003),
+            ("team%o", 960001),
+            ("team_t", 960002),
+            ("ground\\t", 960003),
+        ]:
+            resp = client.get("/matches", params={"q": q_val})
+            assert resp.status_code == 200
+            assert resp.headers["X-Total-Count"] == "1"
+            assert [m["match_id"] for m in resp.json()] == [expected_mid]
+
+        # Older search endpoint retains SQL wildcard behavior.
+        assert len(client.get("/players/search", params={"q": "%"}).json()) > 1
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM match_squads WHERE match_id = ANY(%s)", (player_match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM players WHERE player_id = ANY(%s)", ([pid for pid, _ in player_rows],))
+        conn.close()
+
+
+def test_players_default_limit_50_with_larger_dataset(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    player_ids = [f"dp_{i:02d}" for i in range(1, 56)]
+    match_ids = [970000 + i for i in range(1, 56)]
+    try:
+        with conn.cursor() as cur:
+            for mid, pid in reversed(list(zip(match_ids, player_ids))):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    (mid,),
+                )
+                cur.execute(
+                    "INSERT INTO players (player_id, player_name) VALUES (%s, %s)",
+                    (pid, f"DefPly_{pid}"),
+                )
+                cur.execute(
+                    "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
+                    "VALUES (%s, 'Reds', %s, %s)",
+                    (mid, pid, f"DefPly_{pid}"),
+                )
+
+        # No params: capped at default limit 50, X-Total-Count reports full eligible count (8 + 55 = 63).
+        default_resp = client.get("/players")
+        assert default_resp.status_code == 200
+        assert len(default_resp.json()) == 50
+        assert default_resp.headers["X-Total-Count"] == "63"
+
+        # Filtered without explicit limit: still capped at 50, X-Total-Count reports 55.
+        filtered_default = client.get("/players", params={"q": "DefPly_"})
+        assert filtered_default.status_code == 200
+        assert len(filtered_default.json()) == 50
+        assert filtered_default.headers["X-Total-Count"] == "55"
+        assert [p["player_id"] for p in filtered_default.json()] == player_ids[:50]
+
+        # Explicit larger limit and second page continue working.
+        explicit_resp = client.get("/players", params={"q": "DefPly_", "limit": 100})
+        assert explicit_resp.status_code == 200
+        assert [p["player_id"] for p in explicit_resp.json()] == player_ids
+        assert explicit_resp.headers["X-Total-Count"] == "55"
+
+        second_page = client.get("/players", params={"q": "DefPly_", "skip": 50})
+        assert second_page.status_code == 200
+        assert [p["player_id"] for p in second_page.json()] == player_ids[50:]
+        assert second_page.headers["X-Total-Count"] == "55"
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM match_squads WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+            cur.execute("DELETE FROM players WHERE player_id = ANY(%s)", (player_ids,))
+        conn.close()
+
+
+def test_matches_default_limit_50_with_larger_dataset(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    match_ids = [980000 + i for i in range(1, 56)]
+    try:
+        with conn.cursor() as cur:
+            for mid in reversed(match_ids):
+                cur.execute(
+                    "INSERT INTO matches (match_id, team_1, team_2, venue, season) "
+                    "VALUES (%s, 'Reds', 'Blues', 'Def Venue', '2025')",
+                    (mid,),
+                )
+
+        # No params: capped at default limit 50, X-Total-Count reports full count (2 + 55 = 57).
+        default_resp = client.get("/matches")
+        assert default_resp.status_code == 200
+        assert len(default_resp.json()) == 50
+        assert default_resp.headers["X-Total-Count"] == "57"
+        assert [m["match_id"] for m in default_resp.json()] == [1, 2, *match_ids[:48]]
+
+        # Filtered without explicit limit: still capped at 50, X-Total-Count reports 55.
+        filtered_default = client.get("/matches", params={"season": "2025"})
+        assert filtered_default.status_code == 200
+        assert len(filtered_default.json()) == 50
+        assert filtered_default.headers["X-Total-Count"] == "55"
+        assert [m["match_id"] for m in filtered_default.json()] == match_ids[:50]
+
+        # Explicit larger limit and second page continue working.
+        explicit_resp = client.get("/matches", params={"season": "2025", "limit": 100})
+        assert explicit_resp.status_code == 200
+        assert [m["match_id"] for m in explicit_resp.json()] == match_ids
+        assert explicit_resp.headers["X-Total-Count"] == "55"
+
+        second_page = client.get("/matches", params={"season": "2025", "skip": 50})
+        assert second_page.status_code == 200
+        assert [m["match_id"] for m in second_page.json()] == match_ids[50:]
+        assert second_page.headers["X-Total-Count"] == "55"
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+        conn.close()

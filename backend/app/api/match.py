@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,8 +10,40 @@ router = APIRouter()
 
 
 @router.get("/matches", response_model=list[MatchResponse])
-def get_matches(db: Session = Depends(get_db)):
-    return db.query(Match).order_by(Match.match_id.asc()).all()
+def get_matches(
+    response: Response,
+    skip: int = Query(default=0, ge=0, le=1000000),
+    limit: int = Query(default=50, ge=1, le=200),
+    q: str | None = Query(default=None, min_length=1, max_length=100, pattern=r"\S"),
+    season: str | None = Query(default=None, min_length=4, max_length=7, pattern=r"^\d{4}(/\d{2})?$"),
+    team: str | None = Query(default=None, min_length=1, max_length=100, pattern=r"\S"),
+    venue: str | None = Query(default=None, min_length=1, max_length=200, pattern=r"\S"),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Match)
+
+    if q is not None:
+        escaped_q = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped_q}%"
+        query = query.filter(
+            or_(
+                Match.team_1.ilike(pattern, escape="\\"),
+                Match.team_2.ilike(pattern, escape="\\"),
+                func.coalesce(Match.venue, "").ilike(pattern, escape="\\"),
+                func.coalesce(Match.season, "").ilike(pattern, escape="\\"),
+            )
+        )
+    if season is not None:
+        query = query.filter(Match.season == season)
+    if team is not None:
+        query = query.filter(or_(Match.team_1 == team, Match.team_2 == team))
+    if venue is not None:
+        query = query.filter(Match.venue == venue)
+
+    total = query.count()
+    response.headers["X-Total-Count"] = str(total)
+
+    return query.order_by(Match.match_id.asc()).offset(skip).limit(limit).all()
 
 
 @router.get("/matches/{match_id}", response_model=MatchResponse)

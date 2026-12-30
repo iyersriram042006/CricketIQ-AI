@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,8 +9,18 @@ router = APIRouter()
 
 
 @router.get("/venues", response_model=list[VenueResponse])
-def get_venues(db: Session = Depends(get_db)):
-    return db.query(Venue).order_by(Venue.venue_id.asc()).all()
+def get_venues(
+    skip: int = Query(default=0, ge=0, le=1000000),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(Venue)
+        .order_by(Venue.venue_id.asc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
 
 
 @router.get("/venues/{venue_id}", response_model=VenueResponse)
