@@ -53,7 +53,7 @@ def _bowler_table(db: Session, limit: int = 10):
         FROM taken t
         JOIN bowled b ON b.player_id = t.player_id
         JOIN players p ON p.player_id = t.player_id
-        ORDER BY t.wickets DESC, p.player_name
+        ORDER BY t.wickets DESC, p.player_name ASC, p.player_id ASC
         LIMIT :limit
     """)
 
@@ -114,7 +114,7 @@ def top_teams(db: Session = Depends(get_db)):
             ON m.match_winner = ta.original_name
         WHERE m.match_winner IS NOT NULL
         GROUP BY ta.canonical_name
-        ORDER BY wins DESC
+        ORDER BY wins DESC, ta.canonical_name ASC
         LIMIT 10
     """)
 
@@ -129,7 +129,7 @@ def orange_cap(db: Session = Depends(get_db)):
             batter,
             runs
         FROM player_stats
-        ORDER BY runs DESC
+        ORDER BY runs DESC, player_id ASC
         LIMIT 10
     """)
 

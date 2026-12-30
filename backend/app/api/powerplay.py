@@ -10,7 +10,16 @@ router = APIRouter()
 
 @router.get("/powerplays", response_model=list[PowerplayResponse])
 def get_powerplays(db: Session = Depends(get_db)):
-    return db.query(Powerplay).all()
+    return (
+        db.query(Powerplay)
+        .order_by(
+            Powerplay.match_id.asc(),
+            Powerplay.innings_number.asc(),
+            Powerplay.from_over.asc(),
+            Powerplay.powerplay_id.asc(),
+        )
+        .all()
+    )
 
 
 @router.get("/powerplays/{match_id}", response_model=list[PowerplayResponse])
@@ -18,5 +27,10 @@ def get_match_powerplays(match_id: int, db: Session = Depends(get_db)):
     return (
         db.query(Powerplay)
         .filter(Powerplay.match_id == match_id)
+        .order_by(
+            Powerplay.innings_number.asc(),
+            Powerplay.from_over.asc(),
+            Powerplay.powerplay_id.asc(),
+        )
         .all()
     )

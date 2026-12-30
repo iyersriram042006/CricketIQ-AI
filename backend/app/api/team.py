@@ -231,7 +231,7 @@ def get_team_stats(team_name: str, db: Session = Depends(get_db)):
         WHERE ta.canonical_name = :team_name
           AND d.innings_number <= {REGULAR_INNINGS}
         GROUP BY p.player_id, p.player_name
-        ORDER BY runs DESC
+        ORDER BY runs DESC, p.player_id ASC
         LIMIT 5
     """)
 
@@ -281,7 +281,7 @@ def get_team_bowlers(team_name: str, db: Session = Depends(get_db)):
         AND w.kind_of_wicket IN {BOWLER_WICKETS}
 
         GROUP BY p.player_id, p.player_name
-        ORDER BY wickets DESC
+        ORDER BY wickets DESC, p.player_id ASC
         LIMIT 5
     """)
 

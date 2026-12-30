@@ -16,7 +16,7 @@ def top_venues(db: Session = Depends(get_db)):
         FROM matches m
         LEFT JOIN venue_aliases va ON va.original_name = m.venue
         GROUP BY COALESCE(va.canonical_name, m.venue)
-        ORDER BY matches DESC
+        ORDER BY matches DESC, venue ASC
         LIMIT 10
     """)
 

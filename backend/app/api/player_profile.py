@@ -52,6 +52,7 @@ def compare_players(
             ON p.player_id = ps.player_id
         WHERE p.player_id = :player1
         OR p.player_id = :player2
+        ORDER BY CASE WHEN p.player_id = :player1 THEN 0 ELSE 1 END, p.player_id ASC
     """)
 
     result = db.execute(
@@ -232,7 +233,7 @@ def get_opponent_stats(
             pms.opponent
         )
 
-        ORDER BY runs DESC;
+        ORDER BY runs DESC, opponent ASC;
     """)
 
     result = db.execute(
@@ -353,7 +354,7 @@ def get_venue_stats(
             player_match_stats.venue
         )
 
-        ORDER BY runs DESC;
+        ORDER BY runs DESC, venue ASC;
     """)
 
     result = db.execute(
@@ -371,6 +372,13 @@ def get_vs_bowler(
     bowler: str,
     db: Session = Depends(get_db),
 ):
+    player_exists = db.execute(
+        text("SELECT 1 FROM players WHERE player_id = :player_id"),
+        {"player_id": player_id},
+    ).first()
+    if player_exists is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+
     # Spellings differ between seasons and two people can share a name,
     # so resolve the bowler to one player ID first.
     bowler_ids = db.execute(

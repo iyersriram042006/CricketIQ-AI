@@ -10,7 +10,11 @@ router = APIRouter()
 
 @router.get("/player-of-match", response_model=list[PlayerOfMatchResponse])
 def get_player_of_match(db: Session = Depends(get_db)):
-    return db.query(PlayerOfMatch).all()
+    return (
+        db.query(PlayerOfMatch)
+        .order_by(PlayerOfMatch.match_id.asc(), PlayerOfMatch.player_id.asc())
+        .all()
+    )
 
 
 @router.get("/player-of-match/{match_id}", response_model=list[PlayerOfMatchResponse])
@@ -18,5 +22,6 @@ def get_player_of_match_by_match(match_id: int, db: Session = Depends(get_db)):
     return (
         db.query(PlayerOfMatch)
         .filter(PlayerOfMatch.match_id == match_id)
+        .order_by(PlayerOfMatch.player_id.asc())
         .all()
     )

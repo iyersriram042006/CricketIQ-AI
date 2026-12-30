@@ -28,5 +28,6 @@ def get_match_squad(match_id: int, db: Session = Depends(get_db)):
     return (
         db.query(MatchSquad)
         .filter(MatchSquad.match_id == match_id)
+        .order_by(MatchSquad.team_name.asc(), MatchSquad.player_id.asc())
         .all()
     )

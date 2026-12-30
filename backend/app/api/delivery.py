@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -26,8 +26,16 @@ def get_deliveries(
 
 @router.get("/deliveries/{delivery_id}", response_model=DeliveryResponse)
 def get_delivery(delivery_id: int, db: Session = Depends(get_db)):
-    return (
+    delivery = (
         db.query(Delivery)
         .filter(Delivery.delivery_id == delivery_id)
         .first()
     )
+
+    if delivery is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Delivery not found",
+        )
+
+    return delivery

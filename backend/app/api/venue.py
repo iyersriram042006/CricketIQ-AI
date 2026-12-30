@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -10,9 +10,17 @@ router = APIRouter()
 
 @router.get("/venues", response_model=list[VenueResponse])
 def get_venues(db: Session = Depends(get_db)):
-    return db.query(Venue).all()
+    return db.query(Venue).order_by(Venue.venue_id.asc()).all()
 
 
 @router.get("/venues/{venue_id}", response_model=VenueResponse)
 def get_venue(venue_id: int, db: Session = Depends(get_db)):
-    return db.query(Venue).filter(Venue.venue_id == venue_id).first()
+    venue = db.query(Venue).filter(Venue.venue_id == venue_id).first()
+
+    if venue is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Venue not found",
+        )
+
+    return venue

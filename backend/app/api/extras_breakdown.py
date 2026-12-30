@@ -28,5 +28,6 @@ def get_match_extras(match_id: int, db: Session = Depends(get_db)):
     return (
         db.query(ExtrasBreakdown)
         .filter(ExtrasBreakdown.match_id == match_id)
+        .order_by(ExtrasBreakdown.extra_id.asc())
         .all()
     )

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -25,8 +25,16 @@ def get_wickets(
 
 @router.get("/wickets/{wicket_id}", response_model=WicketResponse)
 def get_wicket(wicket_id: int, db: Session = Depends(get_db)):
-    return (
+    wicket = (
         db.query(Wicket)
         .filter(Wicket.wicket_id == wicket_id)
         .first()
     )
+
+    if wicket is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Wicket not found",
+        )
+
+    return wicket

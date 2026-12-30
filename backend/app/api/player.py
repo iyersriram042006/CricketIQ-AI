@@ -19,7 +19,11 @@ def _players_who_appeared(db: Session):
 
 @router.get("/players", response_model=list[PlayerResponse])
 def get_players(db: Session = Depends(get_db)):
-    return _players_who_appeared(db).all()
+    return (
+        _players_who_appeared(db)
+        .order_by(Player.player_name.asc(), Player.player_id.asc())
+        .all()
+    )
 
 
 from fastapi import Query
@@ -37,7 +41,7 @@ def search_players(
         FROM players
         WHERE player_name ILIKE :search
           AND EXISTS (SELECT 1 FROM match_squads s WHERE s.player_id = players.player_id)
-        ORDER BY player_name
+        ORDER BY player_name ASC, player_id ASC
         LIMIT 10
     """)
 
@@ -54,6 +58,7 @@ def search_player(name: str, db: Session = Depends(get_db)):
     players = (
         _players_who_appeared(db)
         .filter(func.lower(Player.player_name).contains(name.lower()))
+        .order_by(Player.player_name.asc(), Player.player_id.asc())
         .all()
     )
 
