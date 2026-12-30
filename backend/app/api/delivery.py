@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends
+
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -9,8 +10,18 @@ router = APIRouter()
 
 
 @router.get("/deliveries", response_model=list[DeliveryResponse])
-def get_deliveries(db: Session = Depends(get_db)):
-    return db.query(Delivery).all()
+def get_deliveries(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(Delivery)
+        .order_by(Delivery.delivery_id)
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
 
 
 @router.get("/deliveries/{delivery_id}", response_model=DeliveryResponse)
