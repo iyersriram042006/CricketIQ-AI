@@ -4,11 +4,31 @@ from sqlalchemy.orm import Session
 
 from app.core.cricket import BOWLER_WICKETS, REGULAR_INNINGS
 from app.db.database import get_db
+from app.schemas.player import PlayerResponse
+from app.schemas.player_profile import (
+    CareerProgressionEntry,
+    PlayerCareerResponse,
+    PlayerOpponentStatResponse,
+    PlayerSeasonStatResponse,
+    PlayerStatsProfileResponse,
+    PlayerVenueStatResponse,
+    RecentInningResponse,
+    VsBowlerResponse,
+)
 
 router = APIRouter(tags=["Player Profile"])
 
 
-@router.get("/players/{player_id}/profile")
+def _ensure_player_exists(db: Session, player_id: str) -> None:
+    player_exists = db.execute(
+        text("SELECT 1 FROM players WHERE player_id = :player_id"),
+        {"player_id": player_id},
+    ).first()
+    if player_exists is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+
+
+@router.get("/players/{player_id}/profile", response_model=PlayerStatsProfileResponse)
 def get_player(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
@@ -35,12 +55,16 @@ def get_player(
 
     return dict(result._mapping)
 
-@router.get("/player-comparison")
+@router.get("/player-comparison", response_model=list[PlayerStatsProfileResponse])
 def compare_players(
     player1: str = Query(..., min_length=1, max_length=64, pattern=r"\S"),
     player2: str = Query(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player1)
+    if player2 != player1:
+        _ensure_player_exists(db, player2)
+
     query = text("""
         SELECT
             p.player_id,
@@ -68,7 +92,7 @@ def compare_players(
 
     return [dict(row._mapping) for row in result]
 
-@router.get("/player/{player_id}")
+@router.get("/player/{player_id}", response_model=PlayerResponse)
 def get_player_by_id(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
@@ -88,7 +112,7 @@ def get_player_by_id(
 
     return dict(result._mapping)
 
-@router.get("/players/{player_id}/career")
+@router.get("/players/{player_id}/career", response_model=PlayerCareerResponse)
 def get_player_career(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
@@ -141,11 +165,13 @@ def get_player_career(
 
     return result
 
-@router.get("/players/{player_id}/recent-innings")
+@router.get("/players/{player_id}/recent-innings", response_model=list[RecentInningResponse])
 def get_recent_innings(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player_id)
+
     query = text("""
         SELECT
             pms.season,
@@ -170,11 +196,13 @@ def get_recent_innings(
 
     return result
 
-@router.get("/players/{player_id}/career-progression")
+@router.get("/players/{player_id}/career-progression", response_model=list[CareerProgressionEntry])
 def get_career_progression(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player_id)
+
     query = text("""
         SELECT
             pms.match_id,
@@ -195,11 +223,13 @@ def get_career_progression(
 
     return result
 
-@router.get("/players/{player_id}/opponents")
+@router.get("/players/{player_id}/opponents", response_model=list[PlayerOpponentStatResponse])
 def get_opponent_stats(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player_id)
+
     query = text("""
         SELECT
             COALESCE(
@@ -251,11 +281,13 @@ def get_opponent_stats(
 
     return result
 
-@router.get("/players/{player_id}/season-stats")
+@router.get("/players/{player_id}/season-stats", response_model=list[PlayerSeasonStatResponse])
 def get_season_stats(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player_id)
+
     query = text("""
         SELECT
 
@@ -311,11 +343,13 @@ def get_season_stats(
 
     return result
 
-@router.get("/players/{player_id}/venues")
+@router.get("/players/{player_id}/venues", response_model=list[PlayerVenueStatResponse])
 def get_venue_stats(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_player_exists(db, player_id)
+
     query = text("""
         SELECT
 
@@ -372,18 +406,13 @@ def get_venue_stats(
 
     return result
 
-@router.get("/players/{player_id}/vs-bowler")
+@router.get("/players/{player_id}/vs-bowler", response_model=VsBowlerResponse)
 def get_vs_bowler(
     player_id: str = Path(..., min_length=1, max_length=64, pattern=r"\S"),
     bowler: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
-    player_exists = db.execute(
-        text("SELECT 1 FROM players WHERE player_id = :player_id"),
-        {"player_id": player_id},
-    ).first()
-    if player_exists is None:
-        raise HTTPException(status_code=404, detail="Player not found")
+    _ensure_player_exists(db, player_id)
 
     # Spellings differ between seasons and two people can share a name,
     # so resolve the bowler to one player ID first.
@@ -432,6 +461,7 @@ def get_vs_bowler(
               AND w.kind_of_wicket IN {BOWLER_WICKETS}
         )
         SELECT
+            :bowler_id AS bowler_id,
             :bowler AS bowler,
             balls, runs, fours, sixes, dismissals,
             ROUND(runs::numeric / NULLIF(dismissals, 0), 2) AS average,

@@ -4,6 +4,7 @@ import axios from "axios";
 
 import api, { parseTotalCount } from "../services/api";
 import Pagination from "../components/Pagination";
+import { isObjectArray } from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -64,7 +65,14 @@ function Matches() {
       .then((res) => {
         if (!active) return;
 
-        if (!Array.isArray(res.data)) {
+        if (
+          !isObjectArray(res.data) ||
+          !res.data.every(
+            (match) =>
+              match.match_id !== null &&
+              match.match_id !== undefined
+          )
+        ) {
           setMatches([]);
           setTotal(null);
           setError("Unexpected response format while loading matches.");

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class WicketResponse(BaseModel):
@@ -13,5 +13,4 @@ class WicketResponse(BaseModel):
     fielder: str | None = None
     kind_of_wicket: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

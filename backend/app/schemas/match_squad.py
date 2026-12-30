@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class MatchSquadResponse(BaseModel):
@@ -7,5 +7,4 @@ class MatchSquadResponse(BaseModel):
     team_name: str
     player_name: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

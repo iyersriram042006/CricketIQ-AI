@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class MatchResponse(BaseModel):
@@ -12,5 +12,4 @@ class MatchResponse(BaseModel):
     toss_decision: str | None = None
     match_winner: str | None = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

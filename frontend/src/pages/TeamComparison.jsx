@@ -1,30 +1,82 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import api from "../services/api";
 import TeamSearch from "../components/TeamSearch";
 import TEAM_LOGOS from "../utils/teamLogos";
+import ErrorBanner from "../components/ErrorBanner";
+import {
+  formatStat,
+  getApiErrorMessage,
+  isCanceledError,
+  isPlainObject,
+} from "../utils/errors";
 
 function TeamComparison() {
   const [team1, setTeam1] = useState("");
   const [team2, setTeam2] = useState("");
+  const [comparedTeams, setComparedTeams] = useState(null);
   const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const compareTeams = () => {
-    if (!team1 || !team2) return;
+  const controllerRef = useRef(null);
+  const lastRequestRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.abort();
+    };
+  }, []);
+
+  const runComparison = (selected) => {
+    lastRequestRef.current = selected;
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    setComparedTeams(null);
 
     api
       .get("/teams/compare", {
-        params: {
-          team1,
-          team2,
-        },
+        params: selected,
+        signal: controller.signal,
       })
       .then((res) => {
+        if (controllerRef.current !== controller) return;
+        if (!isPlainObject(res.data)) {
+          setResult(null);
+          setComparedTeams(null);
+          setError("Unable to load data. Please try again.");
+          return;
+        }
         setResult(res.data);
+        setComparedTeams(selected);
       })
       .catch((err) => {
-        console.error(err);
+        if (controllerRef.current !== controller || isCanceledError(err)) return;
+        setResult(null);
+        setComparedTeams(null);
+        setError(getApiErrorMessage(err, "Team"));
+      })
+      .finally(() => {
+        if (controllerRef.current === controller) {
+          setLoading(false);
+        }
       });
+  };
+
+  const compareTeams = () => {
+    if (!team1 || !team2) return;
+    runComparison({ team1, team2 });
+  };
+
+  const retryComparison = () => {
+    if (!lastRequestRef.current) return;
+    runComparison(lastRequestRef.current);
   };
 
   return (
@@ -45,16 +97,30 @@ function TeamComparison() {
         />
 
         <button
+          type="button"
           onClick={compareTeams}
-          disabled={!team1 || !team2}
+          disabled={!team1 || !team2 || loading}
           className="rounded-lg bg-blue-600 px-6 py-3 hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-600"
         >
-          Compare
+          {loading ? "Comparing..." : "Compare"}
         </button>
 
       </div>
 
-      {result && (
+      {loading && (
+        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
+          Loading comparison...
+        </div>
+      )}
+
+      {!loading && error && (
+        <ErrorBanner
+          message={error}
+          onRetry={retryComparison}
+        />
+      )}
+
+      {!loading && !error && result && comparedTeams && (
 
         <div className="rounded-xl bg-slate-800 p-8">
 
@@ -63,13 +129,13 @@ function TeamComparison() {
             <div className="flex flex-col items-center">
 
               <img
-                src={TEAM_LOGOS[team1]}
-                alt={team1}
+                src={TEAM_LOGOS[comparedTeams.team1]}
+                alt={comparedTeams.team1}
                 className="mb-3 h-20 w-20 object-contain"
               />
 
               <p className="text-center text-lg font-semibold">
-                {team1}
+                {comparedTeams.team1}
               </p>
 
             </div>
@@ -81,13 +147,13 @@ function TeamComparison() {
             <div className="flex flex-col items-center">
 
               <img
-                src={TEAM_LOGOS[team2]}
-                alt={team2}
+                src={TEAM_LOGOS[comparedTeams.team2]}
+                alt={comparedTeams.team2}
                 className="mb-3 h-20 w-20 object-contain"
               />
 
               <p className="text-center text-lg font-semibold">
-                {team2}
+                {comparedTeams.team2}
               </p>
 
             </div>
@@ -107,7 +173,7 @@ function TeamComparison() {
               </p>
 
               <p className="text-4xl font-bold">
-                {result.matches}
+                {formatStat(result.matches)}
               </p>
 
             </div>
@@ -115,11 +181,11 @@ function TeamComparison() {
             <div className="rounded-lg bg-slate-700 p-6">
 
               <p className="text-slate-300">
-                {team1} Wins
+                {comparedTeams.team1} Wins
               </p>
 
               <p className="text-4xl font-bold">
-                {result.team1_wins}
+                {formatStat(result.team1_wins)}
               </p>
 
             </div>
@@ -127,11 +193,11 @@ function TeamComparison() {
             <div className="rounded-lg bg-slate-700 p-6">
 
               <p className="text-slate-300">
-                {team2} Wins
+                {comparedTeams.team2} Wins
               </p>
 
               <p className="text-4xl font-bold">
-                {result.team2_wins}
+                {formatStat(result.team2_wins)}
               </p>
 
             </div>

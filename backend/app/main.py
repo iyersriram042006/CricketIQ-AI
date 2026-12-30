@@ -1,6 +1,7 @@
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI
 
+from app.core.errors import ErrorHandlingMiddleware
 from app.api.player import router as player_router
 from app.api.team import router as team_router
 from app.api.match import router as match_router
@@ -15,12 +16,17 @@ from app.api.analytics.stats import router as analytics_router
 from app.api.scorecard import router as scorecard_router
 from app.api.player_profile import router as player_profile_router
 from app.api.venue_analytics import router as venue_analytics_router
+from app.schemas.home import HomeResponse
 
 app = FastAPI(
     title="CricketIQ AI",
     version="1.0.0"
 )
 
+# Starlette prepends middleware (last added is outermost), so adding
+# ErrorHandlingMiddleware before CORSMiddleware places it INSIDE CORS.
+# That ensures sanitized 500/503 JSON responses carry proper CORS headers.
+app.add_middleware(ErrorHandlingMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -49,7 +55,7 @@ app.include_router(scorecard_router)
 app.include_router(player_profile_router)
 app.include_router(venue_analytics_router)
 
-@app.get("/")
+@app.get("/", response_model=HomeResponse)
 def home():
     return {
         "message": "Welcome to CricketIQ AI 🚀"

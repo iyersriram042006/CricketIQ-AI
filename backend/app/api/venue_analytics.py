@@ -3,11 +3,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.schemas.analytics import TopVenueResponse
 
 router = APIRouter(prefix="/venue-analytics", tags=["Venue Analytics"])
 
 
-@router.get("/top-venues")
+@router.get("/top-venues", response_model=list[TopVenueResponse])
 def top_venues(db: Session = Depends(get_db)):
     query = text("""
         SELECT

@@ -10,98 +10,238 @@ import {
   Tooltip,
 } from "recharts";
 import api from "../services/api";
+import ErrorBanner from "../components/ErrorBanner";
+import {
+  formatStat,
+  getApiErrorMessage,
+  isCanceledError,
+  isObjectArray,
+  isPlainObject,
+} from "../utils/errors";
+
+const INITIAL_SECTION = { data: [], loading: true, error: null };
 
 function PlayerProfile() {
   const { playerId } = useParams();
 
   const [career, setCareer] = useState(null);
-  const [careerError, setCareerError] = useState(false);
-  const [recentInnings, setRecentInnings] = useState([]);
-  const [progression, setProgression] = useState([]);
-  const [opponents, setOpponents] = useState([]);
-  const [seasonStats, setSeasonStats] = useState([]);
-  const [venues, setVenues] = useState([]);
+  const [careerLoading, setCareerLoading] = useState(true);
+  const [careerError, setCareerError] = useState(null);
+  const [careerReload, setCareerReload] = useState(0);
+
+  const [recentInnings, setRecentInnings] = useState(INITIAL_SECTION);
+  const [recentReload, setRecentReload] = useState(0);
+
+  const [progression, setProgression] = useState(INITIAL_SECTION);
+  const [progressionReload, setProgressionReload] = useState(0);
+
+  const [opponents, setOpponents] = useState(INITIAL_SECTION);
+  const [opponentsReload, setOpponentsReload] = useState(0);
+
+  const [seasonStats, setSeasonStats] = useState(INITIAL_SECTION);
+  const [seasonReload, setSeasonReload] = useState(0);
+
+  const [venues, setVenues] = useState(INITIAL_SECTION);
+  const [venuesReload, setVenuesReload] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
     setCareer(null);
-    setCareerError(false);
+    setCareerLoading(true);
+    setCareerError(null);
 
     api
-      .get(`/players/${playerId}/career`)
+      .get(`/players/${playerId}/career`, { signal: controller.signal })
       .then((res) => {
+        if (!active) return;
+        if (!isPlainObject(res.data)) {
+          setCareerError("Unable to load data. Please try again.");
+          return;
+        }
         setCareer(res.data);
       })
       .catch((err) => {
-        setCareerError(true);
-        console.error(err);
+        if (!active || isCanceledError(err)) return;
+        setCareerError(getApiErrorMessage(err, "Player"));
+      })
+      .finally(() => {
+        if (active) setCareerLoading(false);
       });
 
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, careerReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    setRecentInnings(INITIAL_SECTION);
+
     api
-      .get(`/players/${playerId}/recent-innings`)
+      .get(`/players/${playerId}/recent-innings`, { signal: controller.signal })
       .then((res) => {
-        setRecentInnings(res.data);
+        if (!active) return;
+        if (!isObjectArray(res.data)) {
+          setRecentInnings({ data: [], loading: false, error: "Unable to load data. Please try again." });
+          return;
+        }
+        setRecentInnings({ data: res.data, loading: false, error: null });
       })
       .catch((err) => {
-        console.error(err);
+        if (!active || isCanceledError(err)) return;
+        setRecentInnings({ data: [], loading: false, error: getApiErrorMessage(err, "Recent innings") });
       });
 
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, recentReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    setProgression(INITIAL_SECTION);
+
     api
-      .get(`/players/${playerId}/career-progression`)
+      .get(`/players/${playerId}/career-progression`, { signal: controller.signal })
       .then((res) => {
+        if (!active) return;
+        if (!isObjectArray(res.data)) {
+          setProgression({ data: [], loading: false, error: "Unable to load data. Please try again." });
+          return;
+        }
 
         let cumulativeRuns = 0;
+        const chartData = [];
 
-        const chartData = res.data.map((match, index) => {
-
-          cumulativeRuns += match.runs;
-
-          return {
-            match: index + 1,
-            season: match.season,
-            runs: cumulativeRuns,
-          };
-
+        res.data.forEach((match, index) => {
+          if (typeof match?.runs === "number" && Number.isFinite(match.runs)) {
+            cumulativeRuns += match.runs;
+            chartData.push({
+              match: index + 1,
+              season: match.season,
+              runs: cumulativeRuns,
+            });
+          }
         });
 
-        setProgression(chartData);
-
+        setProgression({ data: chartData, loading: false, error: null });
       })
       .catch((err) => {
-        console.error(err);
+        if (!active || isCanceledError(err)) return;
+        setProgression({ data: [], loading: false, error: getApiErrorMessage(err, "Career progression") });
       });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, progressionReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    setOpponents(INITIAL_SECTION);
 
     api
-      .get(`/players/${playerId}/opponents`)
+      .get(`/players/${playerId}/opponents`, { signal: controller.signal })
       .then((res) => {
-        setOpponents(res.data);
+        if (!active) return;
+        if (!isObjectArray(res.data)) {
+          setOpponents({ data: [], loading: false, error: "Unable to load data. Please try again." });
+          return;
+        }
+        setOpponents({ data: res.data, loading: false, error: null });
       })
       .catch((err) => {
-        console.error(err);
+        if (!active || isCanceledError(err)) return;
+        setOpponents({ data: [], loading: false, error: getApiErrorMessage(err, "Opponent statistics") });
       });
 
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, opponentsReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    setSeasonStats(INITIAL_SECTION);
+
     api
-      .get(`/players/${playerId}/season-stats`)
+      .get(`/players/${playerId}/season-stats`, { signal: controller.signal })
       .then((res) => {
-        setSeasonStats(res.data);
+        if (!active) return;
+        if (!isObjectArray(res.data)) {
+          setSeasonStats({ data: [], loading: false, error: "Unable to load data. Please try again." });
+          return;
+        }
+        setSeasonStats({ data: res.data, loading: false, error: null });
       })
       .catch((err) => {
-        console.error(err);
-      });
-    api
-      .get(`/players/${playerId}/venues`)
-      .then((res) => {
-        setVenues(res.data);
-      })
-      .catch((err) => {
-        console.error(err);
+        if (!active || isCanceledError(err)) return;
+        setSeasonStats({ data: [], loading: false, error: getApiErrorMessage(err, "Season statistics") });
       });
 
-  }, [playerId]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, seasonReload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    setVenues(INITIAL_SECTION);
+
+    api
+      .get(`/players/${playerId}/venues`, { signal: controller.signal })
+      .then((res) => {
+        if (!active) return;
+        if (!isObjectArray(res.data)) {
+          setVenues({ data: [], loading: false, error: "Unable to load data. Please try again." });
+          return;
+        }
+        setVenues({ data: res.data, loading: false, error: null });
+      })
+      .catch((err) => {
+        if (!active || isCanceledError(err)) return;
+        setVenues({ data: [], loading: false, error: getApiErrorMessage(err, "Venue statistics") });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [playerId, venuesReload]);
+
+  if (careerLoading) {
+    return (
+      <div className="text-2xl text-white">
+        Loading...
+      </div>
+    );
+  }
 
   if (careerError) {
     return (
-      <div className="text-2xl text-white">
-        No statistics available for this player.
+      <div className="text-white">
+        <h1 className="mb-8 text-5xl font-bold">Player Profile</h1>
+        <ErrorBanner
+          message={careerError}
+          onRetry={() => setCareerReload((prev) => prev + 1)}
+        />
       </div>
     );
   }
@@ -109,7 +249,7 @@ function PlayerProfile() {
   if (!career) {
     return (
       <div className="text-2xl text-white">
-        Loading...
+        Player not found.
       </div>
     );
   }
@@ -139,7 +279,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.matches}
+              {formatStat(career.matches)}
             </p>
           </div>
 
@@ -149,7 +289,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.runs}
+              {formatStat(career.runs)}
             </p>
           </div>
 
@@ -159,7 +299,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.highest_score ?? "–"}
+              {formatStat(career.highest_score)}
             </p>
           </div>
 
@@ -169,7 +309,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.average ?? "–"}
+              {formatStat(career.average)}
             </p>
           </div>
 
@@ -179,7 +319,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.strike_rate ?? "–"}
+              {formatStat(career.strike_rate)}
             </p>
           </div>
 
@@ -189,7 +329,7 @@ function PlayerProfile() {
             </p>
 
             <p className="text-3xl font-bold">
-              {career.not_outs}
+              {formatStat(career.not_outs)}
             </p>
           </div>
 
@@ -209,7 +349,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.hundreds}
+                {formatStat(career.hundreds)}
               </p>
             </div>
 
@@ -219,7 +359,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.fifties}
+                {formatStat(career.fifties)}
               </p>
             </div>
 
@@ -229,7 +369,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.thirties}
+                {formatStat(career.thirties)}
               </p>
             </div>
 
@@ -239,7 +379,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.ducks}
+                {formatStat(career.ducks)}
               </p>
             </div>
 
@@ -249,7 +389,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.fours}
+                {formatStat(career.fours)}
               </p>
             </div>
 
@@ -259,7 +399,7 @@ function PlayerProfile() {
               </p>
 
               <p className="text-3xl font-bold">
-                {career.sixes}
+                {formatStat(career.sixes)}
               </p>
             </div>
             <div className="mt-10">
@@ -273,42 +413,42 @@ function PlayerProfile() {
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">🎯 Dot Balls</p>
       <p className="text-3xl font-bold">
-        {career.dot_balls}
+        {formatStat(career.dot_balls)}
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">1️⃣ Singles</p>
       <p className="text-3xl font-bold">
-        {career.singles}
+        {formatStat(career.singles)}
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">2️⃣ Doubles</p>
       <p className="text-3xl font-bold">
-        {career.doubles}
+        {formatStat(career.doubles)}
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">3️⃣ Triples</p>
       <p className="text-3xl font-bold">
-        {career.triples}
+        {formatStat(career.triples)}
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">📈 Boundary %</p>
       <p className="text-3xl font-bold">
-        {career.boundary_percentage ?? "–"}%
+        {formatStat(career.boundary_percentage, "%")}
       </p>
     </div>
 
     <div className="rounded-lg bg-slate-700 p-4">
       <p className="text-slate-300">⚡ Balls / Boundary</p>
       <p className="text-3xl font-bold">
-        {career.balls_per_boundary ?? "–"}
+        {formatStat(career.balls_per_boundary)}
       </p>
     </div>
 
@@ -326,44 +466,65 @@ function PlayerProfile() {
             Career Runs Progression
           </h3>
 
-          <div className="rounded-xl bg-slate-700 p-6">
+          {progression.loading && (
+            <div className="rounded-xl bg-slate-700 p-6 text-slate-300">
+              Loading career progression...
+            </div>
+          )}
 
-            <ResponsiveContainer
-              width="100%"
-              height={350}
-            >
+          {!progression.loading && progression.error && (
+            <ErrorBanner
+              message={progression.error}
+              onRetry={() => setProgressionReload((prev) => prev + 1)}
+            />
+          )}
 
-              <LineChart data={progression}>
+          {!progression.loading && !progression.error && progression.data.length === 0 && (
+            <div className="rounded-xl bg-slate-700 p-6 text-slate-300">
+              No career progression data available.
+            </div>
+          )}
 
-                <CartesianGrid strokeDasharray="3 3" />
+          {!progression.loading && !progression.error && progression.data.length > 0 && (
+            <div className="rounded-xl bg-slate-700 p-6">
 
-                <XAxis
-                  dataKey="match"
-                  tickCount={8}
-                />
+              <ResponsiveContainer
+                width="100%"
+                height={350}
+              >
 
-                <YAxis
-                  domain={[0, "dataMax + 500"]}
-                />
+                <LineChart data={progression.data}>
 
-                <Tooltip
-                  formatter={(value) => [`${value} Runs`, "Career Runs"]}
-                  labelFormatter={(value) => `Match ${value}`}
-                />
+                  <CartesianGrid strokeDasharray="3 3" />
 
-                <Line
-                  type="natural"
-                  dataKey="runs"
-                  stroke="#3b82f6"
-                  strokeWidth={3}
-                  dot={false}
-                />
+                  <XAxis
+                    dataKey="match"
+                    tickCount={8}
+                  />
 
-              </LineChart>
+                  <YAxis
+                    domain={[0, "dataMax + 500"]}
+                  />
 
-            </ResponsiveContainer>
+                  <Tooltip
+                    formatter={(value) => [`${value} Runs`, "Career Runs"]}
+                    labelFormatter={(value) => `Match ${value}`}
+                  />
 
-          </div>
+                  <Line
+                    type="natural"
+                    dataKey="runs"
+                    stroke="#3b82f6"
+                    strokeWidth={3}
+                    dot={false}
+                  />
+
+                </LineChart>
+
+              </ResponsiveContainer>
+
+            </div>
+          )}
 
         </div>
 
@@ -373,6 +534,149 @@ function PlayerProfile() {
             Recent Innings
           </h3>
 
+          {recentInnings.loading && (
+            <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+              Loading recent innings...
+            </div>
+          )}
+
+          {!recentInnings.loading && recentInnings.error && (
+            <ErrorBanner
+              message={recentInnings.error}
+              onRetry={() => setRecentReload((prev) => prev + 1)}
+            />
+          )}
+
+          {!recentInnings.loading && !recentInnings.error && recentInnings.data.length === 0 && (
+            <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+              No recent innings available.
+            </div>
+          )}
+
+          {!recentInnings.loading && !recentInnings.error && recentInnings.data.length > 0 && (
+            <div className="overflow-x-auto rounded-lg">
+
+              <table className="w-full">
+
+                <thead>
+
+                  <tr className="border-b border-slate-700">
+
+                    <th className="py-3 text-left">
+                      Season
+                    </th>
+
+                    <th className="text-left">
+                      Opponent
+                    </th>
+
+                    <th className="text-right">
+                      Runs
+                    </th>
+
+                    <th className="text-right">
+                      Balls
+                    </th>
+
+                    <th className="text-right">
+                      Strike Rate
+                    </th>
+
+                    <th className="text-center">
+                      Status
+                    </th>
+
+                  </tr>
+
+                </thead>
+
+                <tbody>
+
+                  {recentInnings.data.map((inning, index) => (
+
+                    <tr
+                      key={index}
+                      className="border-b border-slate-700 hover:bg-slate-700/30"
+                    >
+
+                      <td className="py-3">
+                        {formatStat(inning.season)}
+                      </td>
+
+                      <td>
+                        {formatStat(inning.opponent)}
+                      </td>
+
+                      <td className="text-right font-semibold">
+                        {typeof inning.runs === "number" && Number.isFinite(inning.runs)
+                          ? `${inning.runs}${inning.out === false ? "*" : ""}`
+                          : "–"}
+                      </td>
+
+                      <td className="text-right">
+                        {formatStat(inning.balls_faced)}
+                      </td>
+
+                      <td className="text-right">
+                        {formatStat(inning.strike_rate)}
+                      </td>
+
+                      <td className="text-center">
+
+                        {inning.out === true ? (
+                          <span className="text-red-400">
+                            Out
+                          </span>
+                        ) : inning.out === false ? (
+                          <span className="font-semibold text-green-400">
+                            Not Out
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            –
+                          </span>
+                        )}
+
+                      </td>
+
+                    </tr>
+
+                  ))}
+
+                </tbody>
+
+              </table>
+
+            </div>
+          )}
+
+        </div>
+        <div className="mt-10">
+
+        <h3 className="mb-5 text-2xl font-bold">
+          Opponent Statistics
+        </h3>
+
+        {opponents.loading && (
+          <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+            Loading opponent statistics...
+          </div>
+        )}
+
+        {!opponents.loading && opponents.error && (
+          <ErrorBanner
+            message={opponents.error}
+            onRetry={() => setOpponentsReload((prev) => prev + 1)}
+          />
+        )}
+
+        {!opponents.loading && !opponents.error && opponents.data.length === 0 && (
+          <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+            No opponent statistics available.
+          </div>
+        )}
+
+        {!opponents.loading && !opponents.error && opponents.data.length > 0 && (
           <div className="overflow-x-auto rounded-lg">
 
             <table className="w-full">
@@ -382,11 +686,11 @@ function PlayerProfile() {
                 <tr className="border-b border-slate-700">
 
                   <th className="py-3 text-left">
-                    Season
+                    Opponent
                   </th>
 
-                  <th className="text-left">
-                    Opponent
+                  <th className="text-right">
+                    Innings
                   </th>
 
                   <th className="text-right">
@@ -394,15 +698,11 @@ function PlayerProfile() {
                   </th>
 
                   <th className="text-right">
-                    Balls
+                    Average
                   </th>
 
                   <th className="text-right">
                     Strike Rate
-                  </th>
-
-                  <th className="text-center">
-                    Status
                   </th>
 
                 </tr>
@@ -411,137 +711,43 @@ function PlayerProfile() {
 
               <tbody>
 
-                {recentInnings.map((inning, index) => (
+                {opponents.data.map((team, index) => (
 
                   <tr
-                    key={index}
+                    key={`${team.opponent ?? "unknown"}-${index}`}
                     className="border-b border-slate-700 hover:bg-slate-700/30"
                   >
 
                     <td className="py-3">
-                      {inning.season}
+                      {formatStat(team.opponent)}
                     </td>
 
-                    <td>
-                      {inning.opponent}
+                    <td className="text-right">
+                      {formatStat(team.innings)}
                     </td>
 
                     <td className="text-right font-semibold">
-
-                      {inning.runs}
-                      {!inning.out && "*"}
-
+                      {formatStat(team.runs)}
                     </td>
 
                     <td className="text-right">
-                      {inning.balls_faced}
+                      {formatStat(team.average)}
                     </td>
 
                     <td className="text-right">
-                      {inning.strike_rate}
-                    </td>
-
-                    <td className="text-center">
-
-                      {inning.out ? (
-                        <span className="text-red-400">
-                          Out
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-green-400">
-                          Not Out
-                        </span>
-                      )}
-
+                      {formatStat(team.strike_rate)}
                     </td>
 
                   </tr>
 
                 ))}
 
-              </tbody>
+        </tbody>
 
-            </table>
+      </table>
 
-          </div>
-
-        </div>
-        <div className="mt-10">
-
-        <h3 className="mb-5 text-2xl font-bold">
-          Opponent Statistics
-        </h3>
-
-        <div className="overflow-x-auto rounded-lg">
-
-          <table className="w-full">
-
-            <thead>
-
-              <tr className="border-b border-slate-700">
-
-                <th className="py-3 text-left">
-                  Opponent
-                </th>
-
-                <th className="text-right">
-                  Innings
-                </th>
-
-                <th className="text-right">
-                  Runs
-                </th>
-
-                <th className="text-right">
-                  Average
-                </th>
-
-                <th className="text-right">
-                  Strike Rate
-                </th>
-
-              </tr>
-
-            </thead>
-
-            <tbody>
-
-              {opponents.map((team) => (
-
-                <tr
-                  key={team.opponent}
-                  className="border-b border-slate-700 hover:bg-slate-700/30"
-                >
-
-                  <td className="py-3">
-                    {team.opponent}
-                  </td>
-
-                  <td className="text-right">
-                    {team.innings}
-                  </td>
-
-                  <td className="text-right font-semibold">
-                    {team.runs}
-                  </td>
-
-                  <td className="text-right">
-                    {team.average ?? "–"}
-                  </td>
-
-                  <td className="text-right">
-                    {team.strike_rate}
-                  </td>
-
-                </tr>
-
-              ))}
-
-      </tbody>
-
-    </table>
-
-  </div>
+    </div>
+        )}
 
 </div>
 <div className="mt-10">
@@ -550,77 +756,98 @@ function PlayerProfile() {
     Season-wise Performance
   </h3>
 
-  <div className="overflow-x-auto rounded-lg">
+  {seasonStats.loading && (
+    <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+      Loading season statistics...
+    </div>
+  )}
 
-    <table className="w-full">
+  {!seasonStats.loading && seasonStats.error && (
+    <ErrorBanner
+      message={seasonStats.error}
+      onRetry={() => setSeasonReload((prev) => prev + 1)}
+    />
+  )}
 
-      <thead>
+  {!seasonStats.loading && !seasonStats.error && seasonStats.data.length === 0 && (
+    <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+      No season statistics available.
+    </div>
+  )}
 
-        <tr className="border-b border-slate-700">
+  {!seasonStats.loading && !seasonStats.error && seasonStats.data.length > 0 && (
+    <div className="overflow-x-auto rounded-lg">
 
-          <th className="py-3 text-left">Season</th>
-          <th className="text-right">Innings</th>
-          <th className="text-right">Runs</th>
-          <th className="text-right">HS</th>
-          <th className="text-right">Avg</th>
-          <th className="text-right">SR</th>
-          <th className="text-right">100s</th>
-          <th className="text-right">50s</th>
+      <table className="w-full">
 
-        </tr>
+        <thead>
 
-      </thead>
+          <tr className="border-b border-slate-700">
 
-      <tbody>
-
-        {seasonStats.map((season) => (
-
-          <tr
-            key={season.season}
-            className="border-b border-slate-700 hover:bg-slate-700/30"
-          >
-
-            <td className="py-3 font-semibold">
-              {season.season}
-            </td>
-
-            <td className="text-right">
-              {season.innings}
-            </td>
-
-            <td className="text-right font-bold">
-              {season.runs}
-            </td>
-
-            <td className="text-right">
-              {season.highest_score}
-            </td>
-
-            <td className="text-right">
-              {season.average ?? "–"}
-            </td>
-
-            <td className="text-right">
-              {season.strike_rate}
-            </td>
-
-            <td className="text-right">
-              {season.hundreds}
-            </td>
-
-            <td className="text-right">
-              {season.fifties}
-            </td>
+            <th className="py-3 text-left">Season</th>
+            <th className="text-right">Innings</th>
+            <th className="text-right">Runs</th>
+            <th className="text-right">HS</th>
+            <th className="text-right">Avg</th>
+            <th className="text-right">SR</th>
+            <th className="text-right">100s</th>
+            <th className="text-right">50s</th>
 
           </tr>
 
-        ))}
+        </thead>
 
-      </tbody>
+        <tbody>
 
-    </table>
+          {seasonStats.data.map((season, index) => (
 
-  </div>
+            <tr
+              key={`${season.season ?? "unknown"}-${index}`}
+              className="border-b border-slate-700 hover:bg-slate-700/30"
+            >
+
+              <td className="py-3 font-semibold">
+                {formatStat(season.season)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.innings)}
+              </td>
+
+              <td className="text-right font-bold">
+                {formatStat(season.runs)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.highest_score)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.average)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.strike_rate)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.hundreds)}
+              </td>
+
+              <td className="text-right">
+                {formatStat(season.fifties)}
+              </td>
+
+            </tr>
+
+          ))}
+
+        </tbody>
+
+      </table>
+
+    </div>
+  )}
 
 </div>
 <div className="mt-10">
@@ -629,50 +856,71 @@ function PlayerProfile() {
     Venue Statistics
   </h3>
 
-  <div className="overflow-x-auto rounded-lg">
+  {venues.loading && (
+    <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+      Loading venue statistics...
+    </div>
+  )}
 
-    <table className="w-full">
+  {!venues.loading && venues.error && (
+    <ErrorBanner
+      message={venues.error}
+      onRetry={() => setVenuesReload((prev) => prev + 1)}
+    />
+  )}
 
-      <thead>
+  {!venues.loading && !venues.error && venues.data.length === 0 && (
+    <div className="rounded-lg bg-slate-700 p-6 text-slate-300">
+      No venue statistics available.
+    </div>
+  )}
 
-        <tr className="border-b border-slate-700">
+  {!venues.loading && !venues.error && venues.data.length > 0 && (
+    <div className="overflow-x-auto rounded-lg">
 
-          <th className="py-3 text-left">Venue</th>
-          <th className="text-right">Innings</th>
-          <th className="text-right">Runs</th>
-          <th className="text-right">HS</th>
-          <th className="text-right">Avg</th>
-          <th className="text-right">SR</th>
+      <table className="w-full">
 
-        </tr>
+        <thead>
 
-      </thead>
+          <tr className="border-b border-slate-700">
 
-      <tbody>
-
-        {venues.map((venue, index) => (
-
-          <tr
-            key={index}
-            className="border-b border-slate-700 hover:bg-slate-700/30"
-          >
-
-            <td className="py-3">{venue.venue}</td>
-            <td className="text-right">{venue.innings}</td>
-            <td className="text-right">{venue.runs}</td>
-            <td className="text-right">{venue.highest_score}</td>
-            <td className="text-right">{venue.average ?? "–"}</td>
-            <td className="text-right">{venue.strike_rate}</td>
+            <th className="py-3 text-left">Venue</th>
+            <th className="text-right">Innings</th>
+            <th className="text-right">Runs</th>
+            <th className="text-right">HS</th>
+            <th className="text-right">Avg</th>
+            <th className="text-right">SR</th>
 
           </tr>
 
-        ))}
+        </thead>
 
-      </tbody>
+        <tbody>
 
-    </table>
+          {venues.data.map((venue, index) => (
 
-  </div>
+            <tr
+              key={`${venue.venue ?? "unknown"}-${index}`}
+              className="border-b border-slate-700 hover:bg-slate-700/30"
+            >
+
+              <td className="py-3">{formatStat(venue.venue)}</td>
+              <td className="text-right">{formatStat(venue.innings)}</td>
+              <td className="text-right">{formatStat(venue.runs)}</td>
+              <td className="text-right">{formatStat(venue.highest_score)}</td>
+              <td className="text-right">{formatStat(venue.average)}</td>
+              <td className="text-right">{formatStat(venue.strike_rate)}</td>
+
+            </tr>
+
+          ))}
+
+        </tbody>
+
+      </table>
+
+    </div>
+  )}
 
 </div>
 

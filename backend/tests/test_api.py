@@ -17,7 +17,7 @@ def test_scorecard(client):
     assert (first["runs"], first["wickets"], first["overs"]) == (6, 2, "0.5")
     assert (second["runs"], second["overs"]) == (8, "0.2")     # no-ball is not a legal ball
     assert third["super_over"] is True
-    assert {"innings_number": 1, "batter": "Charlie", "runs": 0, "balls": 0} in body["batting"]
+    assert {"innings_number": 1, "player_id": "a3", "batter": "Charlie", "runs": 0, "balls": 0} in body["batting"]
 
 
 def test_scorecard_unknown_match(client):
@@ -27,9 +27,9 @@ def test_scorecard_unknown_match(client):
 def test_bowling_tables(client):
     top = client.get("/analytics/top-bowlers").json()
     # Two bowled. Run out, retired hurt and the Super Over catch are not credited.
-    assert top[0] == {"bowler": "Xavier", "wickets": 2, "matches": 2}
-    assert client.get("/analytics/purple-cap").json()[0] == {"bowler": "Xavier", "wickets": 2}
-    assert client.get("/teams/Blues/bowlers").json()[0] == {"bowler": "Xavier", "wickets": 2}
+    assert top[0] == {"player_id": "b1", "bowler": "Xavier", "wickets": 2, "matches": 2}
+    assert client.get("/analytics/purple-cap").json()[0] == {"player_id": "b1", "bowler": "Xavier", "wickets": 2}
+    assert client.get("/teams/Blues/bowlers").json()[0] == {"player_id": "b1", "bowler": "Xavier", "wickets": 2}
 
 
 def test_vs_bowler(client):
@@ -146,6 +146,7 @@ def test_vs_bowler_missing_player_and_no_encounters(client):
     no_encounters = client.get("/players/a4/vs-bowler", params={"bowler": "b1"})
     assert no_encounters.status_code == 200
     assert no_encounters.json() == {
+        "bowler_id": "b1",
         "bowler": "b1",
         "balls": 0,
         "runs": 0,
@@ -632,10 +633,10 @@ def test_powerplays_ordering(client, database):
         ("/matches/{id}/scorecard", 404),
         ("/venues/{id}", 404),
         ("/wickets/{id}", 404),
-        ("/match-squads/{id}", 200),
-        ("/extras-breakdown/{id}", 200),
-        ("/player-of-match/{id}", 200),
-        ("/powerplays/{id}", 200),
+        ("/match-squads/{id}", 404),
+        ("/extras-breakdown/{id}", 404),
+        ("/player-of-match/{id}", 404),
+        ("/powerplays/{id}", 404),
     ],
 )
 @pytest.mark.parametrize("bad_id", ["0", "-1", "abc", "2147483648"])
@@ -650,17 +651,15 @@ def test_int4_path_id_rejects_invalid_values(client, template, missing_status, b
         ("/matches/{id}/scorecard", 404),
         ("/venues/{id}", 404),
         ("/wickets/{id}", 404),
-        ("/match-squads/{id}", 200),
-        ("/extras-breakdown/{id}", 200),
-        ("/player-of-match/{id}", 200),
-        ("/powerplays/{id}", 200),
+        ("/match-squads/{id}", 404),
+        ("/extras-breakdown/{id}", 404),
+        ("/player-of-match/{id}", 404),
+        ("/powerplays/{id}", 404),
     ],
 )
 def test_int4_path_id_accepts_max_valid_missing_id(client, template, missing_status):
     response = client.get(template.format(id="2147483647"))
     assert response.status_code == missing_status
-    if missing_status == 200:
-        assert response.json() == []
 
 
 @pytest.mark.parametrize("bad_id", ["0", "-1", "abc", "9223372036854775808"])
@@ -749,7 +748,9 @@ def test_player_comparison_rejects_invalid_strings(client, param, bad_value):
 def test_player_comparison_accepts_length_boundaries(client, param, valid_value):
     params = {"player1": "a1", "player2": "b2"}
     params[param] = valid_value
-    assert client.get("/player-comparison", params=params).status_code == 200
+    response = client.get("/player-comparison", params=params)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Player not found"}
 
 
 @pytest.mark.parametrize("bad_bowler", ["", "   ", "\t\n", "x" * 101])
@@ -808,20 +809,20 @@ PLAYER_ID_ROUTES = [
     ("/players/{id}/profile", {}, 404),
     ("/player/{id}", {}, 404),
     ("/players/{id}/career", {}, 404),
-    ("/players/{id}/recent-innings", {}, 200),
-    ("/players/{id}/career-progression", {}, 200),
-    ("/players/{id}/opponents", {}, 200),
-    ("/players/{id}/season-stats", {}, 200),
-    ("/players/{id}/venues", {}, 200),
+    ("/players/{id}/recent-innings", {}, 404),
+    ("/players/{id}/career-progression", {}, 404),
+    ("/players/{id}/opponents", {}, 404),
+    ("/players/{id}/season-stats", {}, 404),
+    ("/players/{id}/venues", {}, 404),
     ("/players/{id}/vs-bowler", {"bowler": "b1"}, 404),
 ]
 
 TEAM_NAME_ROUTES = [
-    ("/teams/{team}", 404, None),
-    ("/teams/{team}/stats", 200, []),
-    ("/teams/{team}/bowlers", 200, []),
-    ("/teams/{team}/recent-form", 200, []),
-    ("/teams/{team}/records", 200, {"highest_successful_chase": None}),
+    ("/teams/{team}", 404, {"detail": "Team not found"}),
+    ("/teams/{team}/stats", 404, {"detail": "Team not found"}),
+    ("/teams/{team}/bowlers", 404, {"detail": "Team not found"}),
+    ("/teams/{team}/recent-form", 404, {"detail": "Team not found"}),
+    ("/teams/{team}/records", 404, {"detail": "Team not found"}),
 ]
 
 
@@ -836,8 +837,6 @@ def test_player_id_path_rejects_invalid_values(client, template, params, missing
 def test_player_id_path_accepts_length_boundaries(client, template, params, missing_status, valid_missing_id):
     response = client.get(template.format(id=valid_missing_id), params=params)
     assert response.status_code == missing_status
-    if missing_status == 200:
-        assert response.json() == []
 
 
 @pytest.mark.parametrize("template, params, missing_status", PLAYER_ID_ROUTES)
@@ -1407,4 +1406,1594 @@ def test_matches_default_limit_50_with_larger_dataset(client, database):
     finally:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
+        conn.close()
+
+
+def test_scorecard_response_structure_types_and_ordering(client):
+    resp = client.get("/matches/1/scorecard")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert set(body.keys()) == {"match", "innings", "batting", "wickets"}
+    assert set(body["match"].keys()) == {
+        "match_id",
+        "team_1",
+        "team_2",
+        "venue",
+        "city",
+        "season",
+        "toss_winner",
+        "toss_decision",
+        "match_winner",
+        "match_date",
+    }
+    assert isinstance(body["match"]["match_id"], int)
+    assert isinstance(body["match"]["team_1"], str)
+    assert isinstance(body["match"]["team_2"], str)
+    assert body["match"]["match_date"] == "2026-04-01"
+
+    assert len(body["innings"]) >= 3
+    for inning in body["innings"]:
+        assert set(inning.keys()) == {
+            "batting_team",
+            "innings_number",
+            "runs",
+            "overs",
+            "wickets",
+            "super_over",
+        }
+        assert isinstance(inning["batting_team"], str)
+        assert isinstance(inning["innings_number"], int)
+        assert isinstance(inning["runs"], int)
+        assert isinstance(inning["overs"], str)
+        assert isinstance(inning["wickets"], int)
+        assert isinstance(inning["super_over"], bool)
+    assert [i["innings_number"] for i in body["innings"]] == sorted(
+        i["innings_number"] for i in body["innings"]
+    )
+
+    assert len(body["batting"]) > 0
+    for row in body["batting"]:
+        assert set(row.keys()) == {"innings_number", "player_id", "batter", "runs", "balls"}
+        assert isinstance(row["innings_number"], int)
+        assert row["player_id"] is None or isinstance(row["player_id"], str)
+        assert isinstance(row["batter"], str)
+        assert isinstance(row["runs"], int)
+        assert isinstance(row["balls"], int)
+
+    assert len(body["wickets"]) > 0
+    for w in body["wickets"]:
+        assert set(w.keys()) == {
+            "innings_number",
+            "batter_out_id",
+            "batter_out",
+            "bowler_id",
+            "bowler",
+            "kind_of_wicket",
+        }
+        assert isinstance(w["innings_number"], int)
+        assert w["batter_out_id"] is None or isinstance(w["batter_out_id"], str)
+        assert isinstance(w["batter_out"], str)
+        assert w["bowler_id"] is None or isinstance(w["bowler_id"], str)
+        assert isinstance(w["bowler"], str)
+        assert isinstance(w["kind_of_wicket"], str)
+
+
+def test_scorecard_nullable_metadata_and_empty_children(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO matches "
+                "(match_id, team_1, team_2, venue, city, season, toss_winner, toss_decision, match_winner, match_date) "
+                "VALUES (990001, 'Reds', 'Blues', NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
+            )
+        resp = client.get("/matches/990001/scorecard")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "match": {
+                "match_id": 990001,
+                "team_1": "Reds",
+                "team_2": "Blues",
+                "venue": None,
+                "city": None,
+                "season": None,
+                "toss_winner": None,
+                "toss_decision": None,
+                "match_winner": None,
+                "match_date": None,
+            },
+            "innings": [],
+            "batting": [],
+            "wickets": [],
+        }
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM matches WHERE match_id = 990001")
+        conn.close()
+
+
+def test_scorecard_missing_match_detail_and_openapi_schema(client):
+    missing = client.get("/matches/999999/scorecard")
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Match not found"}
+
+    spec = client.app.openapi()
+    op_schema = spec["paths"]["/matches/{match_id}/scorecard"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert op_schema["$ref"].endswith("/ScorecardResponse")
+
+    schemas = spec["components"]["schemas"]
+    assert set(schemas["ScorecardResponse"]["properties"].keys()) == {
+        "match",
+        "innings",
+        "batting",
+        "wickets",
+    }
+    assert set(schemas["ScorecardMatch"]["properties"].keys()) == {
+        "match_id",
+        "team_1",
+        "team_2",
+        "venue",
+        "city",
+        "season",
+        "toss_winner",
+        "toss_decision",
+        "match_winner",
+        "match_date",
+    }
+    assert set(schemas["ScorecardInnings"]["properties"].keys()) == {
+        "batting_team",
+        "innings_number",
+        "runs",
+        "overs",
+        "wickets",
+        "super_over",
+    }
+    assert set(schemas["ScorecardBattingEntry"]["properties"].keys()) == {
+        "innings_number",
+        "player_id",
+        "batter",
+        "runs",
+        "balls",
+    }
+    assert set(schemas["ScorecardBattingEntry"]["required"]) == {
+        "innings_number",
+        "player_id",
+        "batter",
+        "runs",
+        "balls",
+    }
+    assert {e["type"] for e in schemas["ScorecardBattingEntry"]["properties"]["player_id"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+    assert set(schemas["ScorecardWicket"]["properties"].keys()) == {
+        "innings_number",
+        "batter_out_id",
+        "batter_out",
+        "bowler_id",
+        "bowler",
+        "kind_of_wicket",
+    }
+    assert set(schemas["ScorecardWicket"]["required"]) == {
+        "innings_number",
+        "batter_out_id",
+        "batter_out",
+        "bowler_id",
+        "bowler",
+        "kind_of_wicket",
+    }
+    for field in ("batter_out_id", "bowler_id"):
+        assert {e["type"] for e in schemas["ScorecardWicket"]["properties"][field]["anyOf"]} == {
+            "string",
+            "null",
+        }
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/players/no_such_player/recent-innings",
+        "/players/no_such_player/career-progression",
+        "/players/no_such_player/opponents",
+        "/players/no_such_player/season-stats",
+        "/players/no_such_player/venues",
+    ],
+)
+def test_player_analytics_missing_player_returns_404(client, endpoint):
+    response = client.get(endpoint)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Player not found"}
+
+
+@pytest.mark.parametrize(
+    "player1, player2",
+    [
+        ("no_such_player_1", "b2"),
+        ("a1", "no_such_player_2"),
+        ("no_such_player_1", "no_such_player_2"),
+        ("no_such_player", "no_such_player"),
+    ],
+)
+def test_player_comparison_missing_players_return_404(client, player1, player2):
+    response = client.get("/player-comparison", params={"player1": player1, "player2": player2})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Player not found"}
+
+
+def test_existing_player_without_analytics_preserves_200_empty_and_null_comparison(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO players (player_id, player_name) VALUES ('no_stats_p', 'No Stats Player')"
+            )
+
+        for suffix in ("recent-innings", "career-progression", "opponents", "season-stats", "venues"):
+            response = client.get(f"/players/no_stats_p/{suffix}")
+            assert response.status_code == 200
+            assert response.json() == []
+
+        comparison = client.get("/player-comparison", params={"player1": "no_stats_p", "player2": "a1"})
+        assert comparison.status_code == 200
+        rows = comparison.json()
+        assert [row["player_id"] for row in rows] == ["no_stats_p", "a1"]
+        assert rows[0] == {
+            "player_id": "no_stats_p",
+            "player_name": "No Stats Player",
+            "runs": None,
+            "balls_faced": None,
+            "fours": None,
+            "sixes": None,
+            "strike_rate": None,
+        }
+
+        same = client.get("/player-comparison", params={"player1": "no_stats_p", "player2": "no_stats_p"})
+        assert same.status_code == 200
+        assert [row["player_id"] for row in same.json()] == ["no_stats_p"]
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM players WHERE player_id = 'no_stats_p'")
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/teams/NoSuchTeam/stats",
+        "/teams/NoSuchTeam/bowlers",
+        "/teams/NoSuchTeam/recent-form",
+        "/teams/NoSuchTeam/records",
+    ],
+)
+def test_team_analytics_missing_team_returns_404(client, endpoint):
+    response = client.get(endpoint)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Team not found"}
+
+
+def test_team_analytics_canonical_alias_and_empty_team_semantics(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO teams (team_id, team_name) VALUES (9999, 'EmptyCanonicalTeam')")
+            cur.execute(
+                "INSERT INTO team_aliases (original_name, canonical_name) VALUES "
+                "('EmptyCanonicalTeam', 'EmptyCanonicalTeam'), "
+                "('AliasOnlyName', 'AliasCanonicalTeam'), "
+                "('AliasCanonicalTeam', 'AliasCanonicalTeam')"
+            )
+            cur.execute("INSERT INTO players (player_id, player_name) VALUES ('alias_b', 'Alias Batter')")
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
+                "(960001, 'Blues', 'AliasOnlyName', '2026', 'AliasOnlyName', '2026-05-01')"
+            )
+            cur.execute(
+                "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
+                "(960001, 'AliasOnlyName', 'alias_b', 'Alias Batter')"
+            )
+            cur.execute(
+                "INSERT INTO deliveries "
+                "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) VALUES "
+                "(9600001, 960001, 2, 'AliasOnlyName', 0, 1, 'Alias Batter', 'Alpha', 'Xavier', 6, 0, 6, 0)"
+            )
+            cur.execute(
+                "INSERT INTO wickets "
+                "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter_out, bowler, kind_of_wicket) VALUES "
+                "(9600001, 960001, 1, 'Blues', 0, 1, 'Alpha', 'Alias Batter', 'bowled')"
+            )
+
+        # Existing canonical team with no matches/analytics preserves 200 empty/null responses.
+        assert client.get("/teams/EmptyCanonicalTeam/stats").status_code == 200
+        assert client.get("/teams/EmptyCanonicalTeam/stats").json() == []
+        assert client.get("/teams/EmptyCanonicalTeam/bowlers").status_code == 200
+        assert client.get("/teams/EmptyCanonicalTeam/bowlers").json() == []
+        assert client.get("/teams/EmptyCanonicalTeam/recent-form").status_code == 200
+        assert client.get("/teams/EmptyCanonicalTeam/recent-form").json() == []
+        assert client.get("/teams/EmptyCanonicalTeam/records").status_code == 200
+        assert client.get("/teams/EmptyCanonicalTeam/records").json() == {"highest_successful_chase": None}
+
+        # Canonical team name rolls up matches/deliveries/wickets recorded under its alias.
+        stats = client.get("/teams/AliasCanonicalTeam/stats")
+        assert stats.status_code == 200
+        assert stats.json() == [{"player_id": "alias_b", "batter": "Alias Batter", "runs": 6}]
+
+        bowlers = client.get("/teams/AliasCanonicalTeam/bowlers")
+        assert bowlers.status_code == 200
+        assert bowlers.json() == [{"player_id": "alias_b", "bowler": "Alias Batter", "wickets": 1}]
+
+        form = client.get("/teams/AliasCanonicalTeam/recent-form")
+        assert form.status_code == 200
+        assert form.json() == [{"season": "2026", "opponent": "Blues", "result": "W"}]
+
+        records = client.get("/teams/AliasCanonicalTeam/records")
+        assert records.status_code == 200
+        assert records.json() == {"highest_successful_chase": 6}
+
+        # Non-canonical alias input matches existing GET /teams/{team_name} semantics (404).
+        for suffix in ("", "/stats", "/bowlers", "/recent-form", "/records"):
+            missing = client.get(f"/teams/AliasOnlyName{suffix}")
+            assert missing.status_code == 404
+            assert missing.json() == {"detail": "Team not found"}
+
+        # GET /teams/compare remains unchanged: unknown teams return 200 zero statistics.
+        compare = client.get("/teams/compare", params={"team1": "NoSuchA", "team2": "NoSuchB"})
+        assert compare.status_code == 200
+        assert compare.json() == {"matches": 0, "team1_wins": 0, "team2_wins": 0}
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM wickets WHERE wicket_id = 9600001")
+            cur.execute("DELETE FROM deliveries WHERE delivery_id = 9600001")
+            cur.execute("DELETE FROM match_squads WHERE match_id = 960001")
+            cur.execute("DELETE FROM matches WHERE match_id = 960001")
+            cur.execute("DELETE FROM players WHERE player_id = 'alias_b'")
+            cur.execute(
+                "DELETE FROM team_aliases WHERE original_name IN "
+                "('EmptyCanonicalTeam', 'AliasOnlyName', 'AliasCanonicalTeam')"
+            )
+            cur.execute("DELETE FROM teams WHERE team_id = 9999")
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/match-squads/999999",
+        "/extras-breakdown/999999",
+        "/player-of-match/999999",
+        "/powerplays/999999",
+    ],
+)
+def test_match_child_endpoints_missing_match_returns_404(client, endpoint):
+    response = client.get(endpoint)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Match not found"}
+
+
+def test_match_child_endpoints_existing_match_with_and_without_children(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
+                "(970001, 'Reds', 'Blues'), (970002, 'Reds', 'Blues')"
+            )
+            cur.execute(
+                "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
+                "VALUES (970002, 'Reds', 'a1', 'Alpha')"
+            )
+            cur.execute(
+                "INSERT INTO extras_breakdown "
+                "(extra_id, match_id, innings_number, over_number, ball_number, extra_type, extra_runs) "
+                "VALUES (970001, 970002, 1, 0, 1, 'wides', 1)"
+            )
+            cur.execute(
+                "INSERT INTO player_of_match (match_id, player_id, player_name) "
+                "VALUES (970002, 'a1', 'Alpha')"
+            )
+            cur.execute(
+                "INSERT INTO powerplays "
+                "(powerplay_id, match_id, innings_number, from_over, to_over, powerplay_type) "
+                "VALUES (970001, 970002, 1, 0.1, 5.6, 'mandatory')"
+            )
+
+        for prefix in ("match-squads", "extras-breakdown", "player-of-match", "powerplays"):
+            empty = client.get(f"/{prefix}/970001")
+            assert empty.status_code == 200
+            assert empty.json() == []
+
+            populated = client.get(f"/{prefix}/970002")
+            assert populated.status_code == 200
+            assert len(populated.json()) == 1
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM powerplays WHERE powerplay_id = 970001")
+            cur.execute("DELETE FROM player_of_match WHERE match_id = 970002")
+            cur.execute("DELETE FROM extras_breakdown WHERE extra_id = 970001")
+            cur.execute("DELETE FROM match_squads WHERE match_id = 970002")
+            cur.execute("DELETE FROM matches WHERE match_id IN (970001, 970002)")
+        conn.close()
+
+
+def test_home_response_contract_and_openapi_schema(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body.keys()) == {"message"}
+    assert body["message"] == "Welcome to CricketIQ AI 🚀"
+    assert isinstance(body["message"], str)
+
+    spec = client.app.openapi()
+    home_schema = spec["paths"]["/"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert home_schema["$ref"].endswith("/HomeResponse")
+    assert set(spec["components"]["schemas"]["HomeResponse"]["properties"].keys()) == {"message"}
+
+
+def test_players_search_and_legacy_player_response_models(client):
+    found = client.get("/players/search", params={"q": "Alpha"})
+    assert found.status_code == 200
+    rows = found.json()
+    assert len(rows) >= 1
+    for row in rows:
+        assert set(row.keys()) == {"player_id", "player_name"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["player_name"], str)
+    assert {"player_id": "a1", "player_name": "Alpha"} in rows
+
+    empty = client.get("/players/search", params={"q": "NoSuchPlayerXYZ"})
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    player = client.get("/player/a1")
+    assert player.status_code == 200
+    body = player.json()
+    assert set(body.keys()) == {"player_id", "player_name"}
+    assert body == {"player_id": "a1", "player_name": "Alpha"}
+    assert isinstance(body["player_id"], str)
+    assert isinstance(body["player_name"], str)
+
+    missing = client.get("/player/no_such_player")
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Player not found"}
+
+    spec = client.app.openapi()
+    search_schema = spec["paths"]["/players/search"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert search_schema["type"] == "array"
+    assert search_schema["items"]["$ref"].endswith("/PlayerResponse")
+
+    legacy_schema = spec["paths"]["/player/{player_id}"]["get"]["responses"]["200"]["content"][
+        "application/json"
+    ]["schema"]
+    assert legacy_schema["$ref"].endswith("/PlayerResponse")
+    assert set(spec["components"]["schemas"]["PlayerResponse"]["properties"].keys()) == {
+        "player_id",
+        "player_name",
+    }
+
+
+def test_migrated_schemas_preserve_from_attributes_orm_serialization(client):
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.schemas.delivery import DeliveryResponse
+    from app.schemas.extras_breakdown import ExtrasBreakdownResponse
+    from app.schemas.match import MatchResponse
+    from app.schemas.match_squad import MatchSquadResponse
+    from app.schemas.player_of_match import PlayerOfMatchResponse
+    from app.schemas.powerplay import PowerplayResponse
+    from app.schemas.team import TeamResponse
+    from app.schemas.venue import VenueResponse
+    from app.schemas.wicket import WicketResponse
+
+    samples = [
+        (
+            DeliveryResponse,
+            SimpleNamespace(
+                delivery_id=1, match_id=1, innings_number=1, batting_team="Reds",
+                over_number=0, ball_number=1, batter="Alpha", non_striker="Bravo",
+                bowler="Xavier", batter_runs=4, extras_runs=0, total_runs=4, wides=0,
+            ),
+        ),
+        (
+            ExtrasBreakdownResponse,
+            SimpleNamespace(
+                extra_id=1, match_id=1, innings_number=1, over_number=0,
+                ball_number=1, extra_type="wides", extra_runs=1,
+            ),
+        ),
+        (
+            MatchResponse,
+            SimpleNamespace(
+                match_id=1, team_1="Reds", team_2="Blues", venue=None, city=None,
+                season="2024", toss_winner=None, toss_decision=None, match_winner=None,
+            ),
+        ),
+        (
+            MatchSquadResponse,
+            SimpleNamespace(match_id=1, player_id="a1", team_name="Reds", player_name="Alpha"),
+        ),
+        (
+            PlayerOfMatchResponse,
+            SimpleNamespace(match_id=1, player_id="a1", player_name="Alpha"),
+        ),
+        (
+            PowerplayResponse,
+            SimpleNamespace(
+                powerplay_id=1, match_id=1, innings_number=1,
+                from_over=Decimal("0.1"), to_over=Decimal("5.6"), powerplay_type="mandatory",
+            ),
+        ),
+        (TeamResponse, SimpleNamespace(team_id=1, team_name="Reds")),
+        (VenueResponse, SimpleNamespace(venue_id=1, venue_name="Ground", city=None)),
+        (
+            WicketResponse,
+            SimpleNamespace(
+                wicket_id=1, match_id=1, innings_number=1, batting_team="Reds",
+                over_number=0, ball_number=1, batter_out="Alpha", bowler="Xavier",
+                fielder=None, kind_of_wicket="bowled",
+            ),
+        ),
+    ]
+
+    for schema_cls, obj in samples:
+        assert schema_cls.model_config.get("from_attributes") is True
+        dumped = schema_cls.model_validate(obj).model_dump(mode="json")
+        if schema_cls is PowerplayResponse:
+            assert type(dumped["from_over"]) is float
+            assert type(dumped["to_over"]) is float
+
+    # Verify live ORM-backed endpoint responses serialize cleanly.
+    match_resp = client.get("/matches/1")
+    assert match_resp.status_code == 200
+    assert set(match_resp.json().keys()) == set(MatchResponse.model_fields.keys())
+
+    deliv_resp = client.get("/deliveries", params={"limit": 1})
+    assert deliv_resp.status_code == 200
+    assert set(deliv_resp.json()[0].keys()) == set(DeliveryResponse.model_fields.keys())
+
+    wicket_resp = client.get("/wickets", params={"limit": 1})
+    assert wicket_resp.status_code == 200
+    assert set(wicket_resp.json()[0].keys()) == set(WicketResponse.model_fields.keys())
+
+    squad_resp = client.get("/match-squads/1")
+    assert squad_resp.status_code == 200
+    assert len(squad_resp.json()) > 0
+    assert set(squad_resp.json()[0].keys()) == set(MatchSquadResponse.model_fields.keys())
+
+
+def test_analytics_response_contracts_and_openapi_schemas(client):
+    def is_strict_int(value):
+        return type(value) is int
+
+    def is_strict_number(value):
+        return type(value) in (int, float)
+
+    batters_resp = client.get("/analytics/top-batters", params={"limit": 50})
+    assert batters_resp.status_code == 200
+    batters = batters_resp.json()
+    assert len(batters) > 0
+    for row in batters:
+        assert set(row.keys()) == {"player_id", "batter", "runs", "balls_faced", "fours", "sixes", "strike_rate"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["batter"], str)
+        for key in ("runs", "balls_faced", "fours", "sixes"):
+            assert row[key] is None or is_strict_int(row[key])
+        assert row["strike_rate"] is None or is_strict_number(row["strike_rate"])
+    by_batter = {row["batter"]: row for row in batters}
+    assert type(by_batter["Alpha"]["strike_rate"]) is float
+    # Seeded non-striker Charlie faced 0 balls, so strike_rate must remain null.
+    assert by_batter["Charlie"]["strike_rate"] is None
+
+    bowlers_resp = client.get("/analytics/top-bowlers")
+    assert bowlers_resp.status_code == 200
+    for row in bowlers_resp.json():
+        assert set(row.keys()) == {"player_id", "bowler", "wickets", "matches"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["bowler"], str)
+        assert is_strict_int(row["wickets"])
+        assert is_strict_int(row["matches"])
+
+    dash_resp = client.get("/analytics/dashboard")
+    assert dash_resp.status_code == 200
+    dash = dash_resp.json()
+    assert set(dash.keys()) == {"matches", "players", "teams", "venues", "deliveries", "wickets"}
+    for value in dash.values():
+        assert is_strict_int(value)
+
+    teams_resp = client.get("/analytics/top-teams")
+    assert teams_resp.status_code == 200
+    for row in teams_resp.json():
+        assert set(row.keys()) == {"team", "wins"}
+        assert isinstance(row["team"], str)
+        assert is_strict_int(row["wins"])
+
+    orange_resp = client.get("/analytics/orange-cap")
+    assert orange_resp.status_code == 200
+    for row in orange_resp.json():
+        assert set(row.keys()) == {"player_id", "batter", "runs"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["batter"], str)
+        assert row["runs"] is None or is_strict_int(row["runs"])
+
+    purple_resp = client.get("/analytics/purple-cap")
+    assert purple_resp.status_code == 200
+    for row in purple_resp.json():
+        assert set(row.keys()) == {"player_id", "bowler", "wickets"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["bowler"], str)
+        assert is_strict_int(row["wickets"])
+
+    venues_resp = client.get("/venue-analytics/top-venues")
+    assert venues_resp.status_code == 200
+    for row in venues_resp.json():
+        assert set(row.keys()) == {"venue", "matches"}
+        assert row["venue"] is None or isinstance(row["venue"], str)
+        assert is_strict_int(row["matches"])
+
+    spec = client.app.openapi()
+    schemas = spec["components"]["schemas"]
+    expected = [
+        ("/analytics/top-batters", True, "TopBatterResponse", {"player_id", "batter", "runs", "balls_faced", "fours", "sixes", "strike_rate"}),
+        ("/analytics/top-bowlers", True, "TopBowlerResponse", {"player_id", "bowler", "wickets", "matches"}),
+        ("/analytics/dashboard", False, "DashboardResponse", {"matches", "players", "teams", "venues", "deliveries", "wickets"}),
+        ("/analytics/top-teams", True, "TopTeamResponse", {"team", "wins"}),
+        ("/analytics/orange-cap", True, "OrangeCapResponse", {"player_id", "batter", "runs"}),
+        ("/analytics/purple-cap", True, "PurpleCapResponse", {"player_id", "bowler", "wickets"}),
+        ("/venue-analytics/top-venues", True, "TopVenueResponse", {"venue", "matches"}),
+    ]
+    for path, is_array, model_name, keys in expected:
+        schema = spec["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        if is_array:
+            assert schema["type"] == "array"
+            assert schema["items"]["$ref"].endswith(f"/{model_name}")
+        else:
+            assert schema["$ref"].endswith(f"/{model_name}")
+        model_schema = schemas[model_name]
+        assert set(model_schema["properties"].keys()) == keys
+        # Nullable fields must still be required keys when SQL always projects them.
+        assert set(model_schema["required"]) == keys
+
+    sr_types = {entry["type"] for entry in schemas["TopBatterResponse"]["properties"]["strike_rate"]["anyOf"]}
+    assert sr_types == {"number", "null"}
+    venue_types = {entry["type"] for entry in schemas["TopVenueResponse"]["properties"]["venue"]["anyOf"]}
+    assert venue_types == {"string", "null"}
+
+
+def test_analytics_nullable_venue_null_stats_and_empty_leaderboards(client, database):
+    from sqlalchemy import text
+    from app.db.database import SessionLocal, get_db
+
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, venue) VALUES (980001, 'Reds', 'Blues', NULL)")
+            cur.execute("INSERT INTO players (player_id, player_name) VALUES ('null_stat_p', 'Null Stat Player')")
+            cur.execute(
+                "INSERT INTO player_match_stats "
+                "(match_id, player_id, player_name, runs, balls_faced, fours, sixes, strike_rate) "
+                "VALUES (980001, 'null_stat_p', 'Null Stat Player', NULL, NULL, NULL, NULL, NULL)"
+            )
+            cur.execute("REFRESH MATERIALIZED VIEW player_stats")
+
+        venues = client.get("/venue-analytics/top-venues")
+        assert venues.status_code == 200
+        assert {"venue": None, "matches": 1} in venues.json()
+
+        top_batters = client.get("/analytics/top-batters", params={"limit": 50})
+        assert top_batters.status_code == 200
+        null_row = next(row for row in top_batters.json() if row["batter"] == "Null Stat Player")
+        assert null_row == {
+            "player_id": "null_stat_p",
+            "batter": "Null Stat Player",
+            "runs": None,
+            "balls_faced": None,
+            "fours": None,
+            "sixes": None,
+            "strike_rate": None,
+        }
+
+        orange = client.get("/analytics/orange-cap")
+        assert orange.status_code == 200
+        orange_null = next(row for row in orange.json() if row["batter"] == "Null Stat Player")
+        assert orange_null == {"player_id": "null_stat_p", "batter": "Null Stat Player", "runs": None}
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM player_match_stats WHERE player_id = 'null_stat_p'")
+            cur.execute("DELETE FROM players WHERE player_id = 'null_stat_p'")
+            cur.execute("DELETE FROM matches WHERE match_id = 980001")
+            cur.execute("REFRESH MATERIALIZED VIEW player_stats")
+        conn.close()
+
+    # Verify empty leaderboards cleanly inside a rolled-back session (no persisted DB mutation).
+    session = SessionLocal()
+    previous_override = client.app.dependency_overrides.get(get_db)
+
+    def _empty_db():
+        yield session
+
+    try:
+        assert (session.get_bind().url.database or "").endswith("_test")
+        for sql in (
+            "DELETE FROM wickets",
+            "DELETE FROM extras_breakdown",
+            "DELETE FROM powerplays",
+            "DELETE FROM player_of_match",
+            "DELETE FROM match_squads",
+            "DELETE FROM deliveries",
+            "DELETE FROM player_match_stats",
+            "DELETE FROM matches",
+            "DELETE FROM team_aliases",
+            "REFRESH MATERIALIZED VIEW player_stats",
+        ):
+            session.execute(text(sql))
+
+        client.app.dependency_overrides[get_db] = _empty_db
+        for path in (
+            "/analytics/top-batters",
+            "/analytics/top-bowlers",
+            "/analytics/top-teams",
+            "/analytics/orange-cap",
+            "/analytics/purple-cap",
+            "/venue-analytics/top-venues",
+        ):
+            resp = client.get(path)
+            assert resp.status_code == 200
+            assert resp.json() == []
+
+        empty_dash = client.get("/analytics/dashboard")
+        assert empty_dash.status_code == 200
+        assert empty_dash.json() == {
+            "matches": 0,
+            "players": 0,
+            "teams": 0,
+            "venues": 0,
+            "deliveries": 0,
+            "wickets": 0,
+        }
+        assert all(type(v) is int for v in empty_dash.json().values())
+    finally:
+        if previous_override is None:
+            client.app.dependency_overrides.pop(get_db, None)
+        else:
+            client.app.dependency_overrides[get_db] = previous_override
+        session.rollback()
+        session.close()
+
+
+def test_team_response_contracts_and_openapi_schemas(client):
+    def is_strict_int(value):
+        return type(value) is int
+
+    teams_resp = client.get("/teams")
+    assert teams_resp.status_code == 200
+    teams = teams_resp.json()
+    assert len(teams) >= 2
+    for row in teams:
+        assert set(row.keys()) == {"team_id", "team_name"}
+        assert is_strict_int(row["team_id"])
+        assert isinstance(row["team_name"], str)
+    assert {"Reds", "Blues"}.issubset({row["team_name"] for row in teams})
+
+    search_resp = client.get("/teams/search", params={"q": "Red"})
+    assert search_resp.status_code == 200
+    assert search_resp.json() == [{"team_name": "Reds"}]
+    assert isinstance(search_resp.json()[0]["team_name"], str)
+
+    nonzero_cmp = client.get("/teams/compare", params={"team1": "Reds", "team2": "Blues"})
+    assert nonzero_cmp.status_code == 200
+    cmp_body = nonzero_cmp.json()
+    assert set(cmp_body.keys()) == {"matches", "team1_wins", "team2_wins"}
+    assert all(is_strict_int(v) for v in cmp_body.values())
+    assert cmp_body == {"matches": 2, "team1_wins": 1, "team2_wins": 0}
+
+    unknown_cmp = client.get("/teams/compare", params={"team1": "NoSuchA", "team2": "NoSuchB"})
+    assert unknown_cmp.status_code == 200
+    unknown_body = unknown_cmp.json()
+    assert unknown_body == {"matches": 0, "team1_wins": 0, "team2_wins": 0}
+    assert all(is_strict_int(v) for v in unknown_body.values())
+
+    profile_resp = client.get("/teams/Reds")
+    assert profile_resp.status_code == 200
+    profile = profile_resp.json()
+    assert set(profile.keys()) == {
+        "team_name",
+        "matches",
+        "wins",
+        "win_percentage",
+        "no_results",
+        "highest_score",
+        "lowest_score",
+    }
+    assert isinstance(profile["team_name"], str)
+    assert is_strict_int(profile["matches"])
+    assert is_strict_int(profile["wins"])
+    assert is_strict_int(profile["no_results"])
+    assert type(profile["win_percentage"]) is float
+    assert profile["win_percentage"] == 100.0
+    assert is_strict_int(profile["highest_score"])
+    assert is_strict_int(profile["lowest_score"])
+
+    stats_resp = client.get("/teams/Reds/stats")
+    assert stats_resp.status_code == 200
+    assert len(stats_resp.json()) > 0
+    for row in stats_resp.json():
+        assert set(row.keys()) == {"player_id", "batter", "runs"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["batter"], str)
+        assert is_strict_int(row["runs"])
+
+    bowlers_resp = client.get("/teams/Blues/bowlers")
+    assert bowlers_resp.status_code == 200
+    assert len(bowlers_resp.json()) > 0
+    for row in bowlers_resp.json():
+        assert set(row.keys()) == {"player_id", "bowler", "wickets"}
+        assert isinstance(row["player_id"], str)
+        assert isinstance(row["bowler"], str)
+        assert is_strict_int(row["wickets"])
+
+    form_resp = client.get("/teams/Reds/recent-form")
+    assert form_resp.status_code == 200
+    assert len(form_resp.json()) > 0
+    for row in form_resp.json():
+        assert set(row.keys()) == {"season", "opponent", "result"}
+        assert row["season"] is None or isinstance(row["season"], str)
+        assert isinstance(row["opponent"], str)
+        assert row["result"] in {"W", "NR", "L"}
+
+    records_resp = client.get("/teams/Reds/records")
+    assert records_resp.status_code == 200
+    records = records_resp.json()
+    assert set(records.keys()) == {"highest_successful_chase"}
+    assert records["highest_successful_chase"] is None or is_strict_int(records["highest_successful_chase"])
+
+    spec = client.app.openapi()
+    schemas = spec["components"]["schemas"]
+    expected = [
+        ("/teams", True, "TeamResponse", {"team_id", "team_name"}),
+        ("/teams/search", True, "TeamSearchResponse", {"team_name"}),
+        ("/teams/compare", False, "TeamComparisonResponse", {"matches", "team1_wins", "team2_wins"}),
+        (
+            "/teams/{team_name}",
+            False,
+            "TeamProfileResponse",
+            {"team_name", "matches", "wins", "win_percentage", "no_results", "highest_score", "lowest_score"},
+        ),
+        ("/teams/{team_name}/stats", True, "TeamBatterStatResponse", {"player_id", "batter", "runs"}),
+        ("/teams/{team_name}/bowlers", True, "TeamBowlerStatResponse", {"player_id", "bowler", "wickets"}),
+        ("/teams/{team_name}/recent-form", True, "TeamRecentFormEntry", {"season", "opponent", "result"}),
+        ("/teams/{team_name}/records", False, "TeamRecordsResponse", {"highest_successful_chase"}),
+    ]
+    for path, is_array, model_name, keys in expected:
+        schema = spec["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        if is_array:
+            assert schema["type"] == "array"
+            assert schema["items"]["$ref"].endswith(f"/{model_name}")
+        else:
+            assert schema["$ref"].endswith(f"/{model_name}")
+        model_schema = schemas[model_name]
+        assert set(model_schema["properties"].keys()) == keys
+        # Nullable fields must remain required keys when SQL always projects them.
+        assert set(model_schema["required"]) == keys
+
+    assert {e["type"] for e in schemas["TeamProfileResponse"]["properties"]["win_percentage"]["anyOf"]} == {
+        "number",
+        "null",
+    }
+    assert {e["type"] for e in schemas["TeamProfileResponse"]["properties"]["highest_score"]["anyOf"]} == {
+        "integer",
+        "null",
+    }
+    assert {e["type"] for e in schemas["TeamProfileResponse"]["properties"]["lowest_score"]["anyOf"]} == {
+        "integer",
+        "null",
+    }
+    assert {e["type"] for e in schemas["TeamRecentFormEntry"]["properties"]["season"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+    assert set(schemas["TeamRecentFormEntry"]["properties"]["result"]["enum"]) == {"W", "NR", "L"}
+    assert {
+        e["type"] for e in schemas["TeamRecordsResponse"]["properties"]["highest_successful_chase"]["anyOf"]
+    } == {"integer", "null"}
+
+
+def test_team_nullable_fields_result_values_and_empty_analytics(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO teams (team_id, team_name) VALUES "
+                "(9997, 'NullMetricsTeam'), (9998, 'OpponentLossTeam')"
+            )
+            cur.execute(
+                "INSERT INTO team_aliases (original_name, canonical_name) VALUES "
+                "('NullMetricsTeam', 'NullMetricsTeam'), "
+                "('OpponentLossTeam', 'OpponentLossTeam')"
+            )
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
+                "(985001, 'NullMetricsTeam', 'OpponentLossTeam', NULL, 'No Result', NULL)"
+            )
+
+        profile = client.get("/teams/NullMetricsTeam")
+        assert profile.status_code == 200
+        assert profile.json() == {
+            "team_name": "NullMetricsTeam",
+            "matches": 1,
+            "wins": 0,
+            "win_percentage": None,
+            "no_results": 1,
+            "highest_score": None,
+            "lowest_score": None,
+        }
+
+        form_nr = client.get("/teams/NullMetricsTeam/recent-form")
+        assert form_nr.status_code == 200
+        assert form_nr.json() == [{"season": None, "opponent": "OpponentLossTeam", "result": "NR"}]
+
+        assert client.get("/teams/NullMetricsTeam/stats").json() == []
+        assert client.get("/teams/NullMetricsTeam/bowlers").json() == []
+        records = client.get("/teams/NullMetricsTeam/records")
+        assert records.status_code == 200
+        assert records.json() == {"highest_successful_chase": None}
+
+        # Add a decided match to verify both "L" and "W" result values alongside "NR".
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
+                "(985002, 'NullMetricsTeam', 'OpponentLossTeam', '2026', 'OpponentLossTeam', NULL)"
+            )
+        assert client.get("/teams/NullMetricsTeam/recent-form").json() == [
+            {"season": "2026", "opponent": "OpponentLossTeam", "result": "L"},
+            {"season": None, "opponent": "OpponentLossTeam", "result": "NR"},
+        ]
+        assert client.get("/teams/OpponentLossTeam/recent-form").json() == [
+            {"season": "2026", "opponent": "NullMetricsTeam", "result": "W"},
+            {"season": None, "opponent": "NullMetricsTeam", "result": "NR"},
+        ]
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM matches WHERE match_id IN (985001, 985002)")
+            cur.execute(
+                "DELETE FROM team_aliases WHERE original_name IN ('NullMetricsTeam', 'OpponentLossTeam')"
+            )
+            cur.execute("DELETE FROM teams WHERE team_id IN (9997, 9998)")
+        conn.close()
+
+
+def test_player_profile_response_contracts_and_openapi_schemas(client):
+    def is_strict_int(value):
+        return type(value) is int
+
+    def is_strict_float_or_none(value):
+        return value is None or type(value) is float
+
+    profile_keys = {"player_id", "player_name", "runs", "balls_faced", "fours", "sixes", "strike_rate"}
+    prof_resp = client.get("/players/a1/profile")
+    assert prof_resp.status_code == 200
+    prof = prof_resp.json()
+    assert set(prof.keys()) == profile_keys
+    assert isinstance(prof["player_id"], str) and isinstance(prof["player_name"], str)
+    for key in ("runs", "balls_faced", "fours", "sixes"):
+        assert prof[key] is None or is_strict_int(prof[key])
+    assert type(prof["strike_rate"]) is float
+
+    cmp_resp = client.get("/player-comparison", params={"player1": "a1", "player2": "b2"})
+    assert cmp_resp.status_code == 200
+    cmp_rows = cmp_resp.json()
+    assert [row["player_id"] for row in cmp_rows] == ["a1", "b2"]
+    for row in cmp_rows:
+        assert set(row.keys()) == profile_keys
+        for key in ("runs", "balls_faced", "fours", "sixes"):
+            assert row[key] is None or is_strict_int(row[key])
+        assert is_strict_float_or_none(row["strike_rate"])
+    same_cmp = client.get("/player-comparison", params={"player1": "a1", "player2": "a1"})
+    assert same_cmp.status_code == 200
+    assert [row["player_id"] for row in same_cmp.json()] == ["a1"]
+
+    career_int_keys = {
+        "matches",
+        "innings",
+        "not_outs",
+        "runs",
+        "balls_faced",
+        "highest_score",
+        "hundreds",
+        "fifties",
+        "thirties",
+        "ducks",
+        "fours",
+        "sixes",
+        "dot_balls",
+        "singles",
+        "doubles",
+        "triples",
+    }
+    career_float_keys = {"average", "strike_rate", "boundary_percentage", "balls_per_boundary"}
+    career_keys = {"player_id", "player_name"} | career_int_keys | career_float_keys
+    assert len(career_keys) == 22
+
+    career_resp = client.get("/players/a1/career")
+    assert career_resp.status_code == 200
+    career = career_resp.json()
+    assert set(career.keys()) == career_keys
+    assert isinstance(career["player_id"], str)
+    assert career["player_name"] is None or isinstance(career["player_name"], str)
+    for key in career_int_keys:
+        assert career[key] is None or is_strict_int(career[key])
+    for key in career_float_keys:
+        assert is_strict_float_or_none(career[key])
+    assert type(career["average"]) is float
+    assert type(career["strike_rate"]) is float
+
+    recent_resp = client.get("/players/a1/recent-innings")
+    assert recent_resp.status_code == 200
+    recent = recent_resp.json()
+    assert len(recent) > 0
+    for row in recent:
+        assert set(row.keys()) == {"season", "opponent", "runs", "balls_faced", "strike_rate", "out"}
+        assert row["season"] is None or isinstance(row["season"], str)
+        assert row["opponent"] is None or isinstance(row["opponent"], str)
+        assert row["runs"] is None or is_strict_int(row["runs"])
+        assert row["balls_faced"] is None or is_strict_int(row["balls_faced"])
+        assert is_strict_float_or_none(row["strike_rate"])
+        assert row["out"] is None or type(row["out"]) is bool
+
+    prog_resp = client.get("/players/a1/career-progression")
+    assert prog_resp.status_code == 200
+    prog = prog_resp.json()
+    assert len(prog) > 0
+    for row in prog:
+        assert set(row.keys()) == {"match_id", "season", "runs"}
+        assert is_strict_int(row["match_id"])
+        assert row["season"] is None or isinstance(row["season"], str)
+        assert row["runs"] is None or is_strict_int(row["runs"])
+
+    opp_resp = client.get("/players/a1/opponents")
+    assert opp_resp.status_code == 200
+    assert len(opp_resp.json()) > 0
+    for row in opp_resp.json():
+        assert set(row.keys()) == {"opponent", "innings", "runs", "average", "strike_rate"}
+        assert row["opponent"] is None or isinstance(row["opponent"], str)
+        assert is_strict_int(row["innings"])
+        assert row["runs"] is None or is_strict_int(row["runs"])
+        assert is_strict_float_or_none(row["average"])
+        assert is_strict_float_or_none(row["strike_rate"])
+    assert type(opp_resp.json()[0]["average"]) is float
+    assert type(opp_resp.json()[0]["strike_rate"]) is float
+
+    season_resp = client.get("/players/a1/season-stats")
+    assert season_resp.status_code == 200
+    assert len(season_resp.json()) > 0
+    for row in season_resp.json():
+        assert set(row.keys()) == {
+            "season",
+            "innings",
+            "runs",
+            "highest_score",
+            "average",
+            "strike_rate",
+            "hundreds",
+            "fifties",
+        }
+        assert row["season"] is None or isinstance(row["season"], str)
+        assert is_strict_int(row["innings"])
+        assert row["runs"] is None or is_strict_int(row["runs"])
+        assert row["highest_score"] is None or is_strict_int(row["highest_score"])
+        assert is_strict_float_or_none(row["average"])
+        assert is_strict_float_or_none(row["strike_rate"])
+        assert is_strict_int(row["hundreds"])
+        assert is_strict_int(row["fifties"])
+    assert type(season_resp.json()[0]["average"]) is float
+    assert type(season_resp.json()[0]["strike_rate"]) is float
+
+    venue_resp = client.get("/players/a1/venues")
+    assert venue_resp.status_code == 200
+    assert len(venue_resp.json()) > 0
+    for row in venue_resp.json():
+        assert set(row.keys()) == {"venue", "innings", "runs", "highest_score", "average", "strike_rate"}
+        assert row["venue"] is None or isinstance(row["venue"], str)
+        assert is_strict_int(row["innings"])
+        assert row["runs"] is None or is_strict_int(row["runs"])
+        assert row["highest_score"] is None or is_strict_int(row["highest_score"])
+        assert is_strict_float_or_none(row["average"])
+        assert is_strict_float_or_none(row["strike_rate"])
+    assert type(venue_resp.json()[0]["average"]) is float
+    assert type(venue_resp.json()[0]["strike_rate"]) is float
+
+    vs_resp = client.get("/players/a1/vs-bowler", params={"bowler": "Xavier"})
+    assert vs_resp.status_code == 200
+    vs = vs_resp.json()
+    assert set(vs.keys()) == {
+        "bowler_id",
+        "bowler",
+        "balls",
+        "runs",
+        "fours",
+        "sixes",
+        "dismissals",
+        "average",
+        "strike_rate",
+    }
+    assert vs["bowler_id"] == "b1"
+    assert vs["bowler"] == "Xavier"
+    for key in ("balls", "runs", "fours", "sixes", "dismissals"):
+        assert is_strict_int(vs[key])
+    assert type(vs["average"]) is float
+    assert type(vs["strike_rate"]) is float
+
+    vs_by_id = client.get("/players/a1/vs-bowler", params={"bowler": "b1"})
+    assert vs_by_id.status_code == 200
+    assert vs_by_id.json()["bowler_id"] == "b1"
+    assert vs_by_id.json()["bowler"] == "b1"
+
+    # Zero-encounter vs-bowler preserves integer zeros, null ratios, and bowler_id.
+    zero_vs = client.get("/players/a4/vs-bowler", params={"bowler": "b1"})
+    assert zero_vs.status_code == 200
+    assert zero_vs.json() == {
+        "bowler_id": "b1",
+        "bowler": "b1",
+        "balls": 0,
+        "runs": 0,
+        "fours": 0,
+        "sixes": 0,
+        "dismissals": 0,
+        "average": None,
+        "strike_rate": None,
+    }
+
+    # Existing 404, 409, and 422 behavior remains unchanged.
+    assert client.get("/players/nobody/profile").status_code == 404
+    assert client.get("/players/a1/vs-bowler", params={"bowler": "Harmeet"}).status_code == 409
+    assert client.get("/players/a1/vs-bowler", params={"bowler": "   "}).status_code == 422
+
+    spec = client.app.openapi()
+    schemas = spec["components"]["schemas"]
+    expected = [
+        ("/players/{player_id}/profile", False, "PlayerStatsProfileResponse", profile_keys),
+        ("/player-comparison", True, "PlayerStatsProfileResponse", profile_keys),
+        ("/players/{player_id}/career", False, "PlayerCareerResponse", career_keys),
+        (
+            "/players/{player_id}/recent-innings",
+            True,
+            "RecentInningResponse",
+            {"season", "opponent", "runs", "balls_faced", "strike_rate", "out"},
+        ),
+        (
+            "/players/{player_id}/career-progression",
+            True,
+            "CareerProgressionEntry",
+            {"match_id", "season", "runs"},
+        ),
+        (
+            "/players/{player_id}/opponents",
+            True,
+            "PlayerOpponentStatResponse",
+            {"opponent", "innings", "runs", "average", "strike_rate"},
+        ),
+        (
+            "/players/{player_id}/season-stats",
+            True,
+            "PlayerSeasonStatResponse",
+            {"season", "innings", "runs", "highest_score", "average", "strike_rate", "hundreds", "fifties"},
+        ),
+        (
+            "/players/{player_id}/venues",
+            True,
+            "PlayerVenueStatResponse",
+            {"venue", "innings", "runs", "highest_score", "average", "strike_rate"},
+        ),
+        (
+            "/players/{player_id}/vs-bowler",
+            False,
+            "VsBowlerResponse",
+            {"bowler_id", "bowler", "balls", "runs", "fours", "sixes", "dismissals", "average", "strike_rate"},
+        ),
+    ]
+    for path, is_array, model_name, keys in expected:
+        schema = spec["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        if is_array:
+            assert schema["type"] == "array"
+            assert schema["items"]["$ref"].endswith(f"/{model_name}")
+        else:
+            assert schema["$ref"].endswith(f"/{model_name}")
+        model_schema = schemas[model_name]
+        assert set(model_schema["properties"].keys()) == keys
+        # Nullable fields must remain required keys when SQL always projects them.
+        assert set(model_schema["required"]) == keys
+
+    for model_name, field in (
+        ("PlayerStatsProfileResponse", "strike_rate"),
+        ("PlayerCareerResponse", "average"),
+        ("PlayerCareerResponse", "strike_rate"),
+        ("PlayerCareerResponse", "boundary_percentage"),
+        ("PlayerCareerResponse", "balls_per_boundary"),
+        ("RecentInningResponse", "strike_rate"),
+        ("PlayerOpponentStatResponse", "average"),
+        ("PlayerOpponentStatResponse", "strike_rate"),
+        ("PlayerSeasonStatResponse", "average"),
+        ("PlayerSeasonStatResponse", "strike_rate"),
+        ("PlayerVenueStatResponse", "average"),
+        ("PlayerVenueStatResponse", "strike_rate"),
+        ("VsBowlerResponse", "average"),
+        ("VsBowlerResponse", "strike_rate"),
+    ):
+        assert {e["type"] for e in schemas[model_name]["properties"][field]["anyOf"]} == {"number", "null"}
+
+    assert {e["type"] for e in schemas["RecentInningResponse"]["properties"]["out"]["anyOf"]} == {
+        "boolean",
+        "null",
+    }
+    assert {e["type"] for e in schemas["RecentInningResponse"]["properties"]["season"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+    assert {e["type"] for e in schemas["RecentInningResponse"]["properties"]["opponent"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+    assert {e["type"] for e in schemas["PlayerVenueStatResponse"]["properties"]["venue"]["anyOf"]} == {
+        "string",
+        "null",
+    }
+
+
+def test_player_profile_nullable_fields_and_zero_denominators(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO players (player_id, player_name) VALUES "
+                "('null_prof_p', 'No Stats Profile'), ('null_career_p', 'Zero Denom Player')"
+            )
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season, match_date) VALUES "
+                "(987001, 'Reds', 'Blues', NULL, NULL, '2026-06-01')"
+            )
+            cur.execute(
+                "INSERT INTO player_career_stats "
+                "(player_id, player_name, matches, innings, not_outs, runs, balls_faced, highest_score, "
+                "average, strike_rate, hundreds, fifties, thirties, ducks, fours, sixes, dot_balls, "
+                "singles, doubles, triples, boundary_percentage, balls_per_boundary) VALUES "
+                "('null_career_p', 'Zero Denom Player', 1, 0, 0, 0, 0, NULL, "
+                "NULL, NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL, NULL)"
+            )
+            cur.execute(
+                "INSERT INTO player_match_stats "
+                "(match_id, player_id, player_name, season, venue, opponent, runs, balls_faced, "
+                "fours, sixes, \"out\", strike_rate, dot_balls, singles, doubles, triples) VALUES "
+                "(987001, 'null_career_p', 'Zero Denom Player', NULL, NULL, NULL, NULL, 0, "
+                "0, 0, false, NULL, 0, 0, 0, 0)"
+            )
+
+        null_prof = client.get("/players/null_prof_p/profile")
+        assert null_prof.status_code == 200
+        assert null_prof.json() == {
+            "player_id": "null_prof_p",
+            "player_name": "No Stats Profile",
+            "runs": None,
+            "balls_faced": None,
+            "fours": None,
+            "sixes": None,
+            "strike_rate": None,
+        }
+
+        career = client.get("/players/null_career_p/career")
+        assert career.status_code == 200
+        assert career.json() == {
+            "player_id": "null_career_p",
+            "player_name": "Zero Denom Player",
+            "matches": 1,
+            "innings": 0,
+            "not_outs": 0,
+            "runs": 0,
+            "balls_faced": 0,
+            "highest_score": None,
+            "average": None,
+            "strike_rate": None,
+            "hundreds": 0,
+            "fifties": 0,
+            "thirties": 0,
+            "ducks": 0,
+            "fours": 0,
+            "sixes": 0,
+            "dot_balls": 0,
+            "singles": 0,
+            "doubles": 0,
+            "triples": 0,
+            "boundary_percentage": None,
+            "balls_per_boundary": None,
+        }
+
+        recent = client.get("/players/null_career_p/recent-innings")
+        assert recent.status_code == 200
+        assert recent.json() == [
+            {
+                "season": None,
+                "opponent": None,
+                "runs": None,
+                "balls_faced": 0,
+                "strike_rate": None,
+                "out": False,
+            }
+        ]
+        assert recent.json()[0]["out"] is False
+
+        assert client.get("/players/null_career_p/career-progression").json() == [
+            {"match_id": 987001, "season": None, "runs": None}
+        ]
+        assert client.get("/players/null_career_p/opponents").json() == [
+            {"opponent": None, "innings": 1, "runs": None, "average": None, "strike_rate": None}
+        ]
+        assert client.get("/players/null_career_p/season-stats").json() == [
+            {
+                "season": None,
+                "innings": 1,
+                "runs": None,
+                "highest_score": None,
+                "average": None,
+                "strike_rate": None,
+                "hundreds": 0,
+                "fifties": 0,
+            }
+        ]
+        assert client.get("/players/null_career_p/venues").json() == [
+            {
+                "venue": None,
+                "innings": 1,
+                "runs": None,
+                "highest_score": None,
+                "average": None,
+                "strike_rate": None,
+            }
+        ]
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM player_match_stats WHERE player_id = 'null_career_p'")
+            cur.execute("DELETE FROM player_career_stats WHERE player_id = 'null_career_p'")
+            cur.execute("DELETE FROM matches WHERE match_id = 987001")
+            cur.execute("DELETE FROM players WHERE player_id IN ('null_prof_p', 'null_career_p')")
+        conn.close()
+
+
+def test_all_47_application_routes_declare_explicit_response_model(client):
+    from fastapi.routing import APIRoute
+
+    framework_paths = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+
+    def collect_api_routes(routes):
+        collected = []
+        for route in routes:
+            if isinstance(route, APIRoute):
+                if route.path not in framework_paths:
+                    collected.append(route)
+            elif hasattr(route, "original_router"):
+                collected.extend(collect_api_routes(route.original_router.routes))
+        return collected
+
+    app_routes = collect_api_routes(client.app.routes)
+    assert len(app_routes) == 47
+    missing = [f"{sorted(r.methods)} {r.path}" for r in app_routes if r.response_model is None]
+    assert missing == []
+
+    spec = client.app.openapi()
+    operations = [
+        (method.upper(), path, op)
+        for path, item in spec["paths"].items()
+        for method, op in item.items()
+    ]
+    assert len(operations) == 47
+    for method, path, op in operations:
+        schema = op["responses"]["200"]["content"]["application/json"]["schema"]
+        if schema.get("type") == "array":
+            assert "$ref" in schema["items"], f"Untyped array response for {method} {path}"
+        else:
+            assert "$ref" in schema, f"Untyped response for {method} {path}"
+
+
+def test_leaderboards_expose_distinct_player_ids_for_duplicates_and_spelling_variants(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO teams (team_id, team_name) VALUES (9995, 'DupTeam'), (9996, 'DupOpp')"
+            )
+            cur.execute(
+                "INSERT INTO team_aliases (original_name, canonical_name) VALUES "
+                "('DupTeam', 'DupTeam'), ('DupOpp', 'DupOpp')"
+            )
+            cur.execute(
+                "INSERT INTO players (player_id, player_name) VALUES "
+                "('dup_1', 'Dup Name'), ('dup_2', 'Dup Name'), ('hist_1', 'Hist Spell')"
+            )
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_date) VALUES "
+                "(990001, 'DupTeam', 'DupOpp', '2025', '2025-04-01'), "
+                "(990002, 'DupTeam', 'DupOpp', '2026', '2026-04-01')"
+            )
+            # Use distinct per-match spellings for duplicate-name players and historical variant for hist_1.
+            cur.execute(
+                "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
+                "(990001, 'DupTeam', 'dup_1', 'Dup Name'), "
+                "(990002, 'DupTeam', 'dup_2', 'Dup Name'), "
+                "(990001, 'DupTeam', 'hist_1', 'H. Spell'), "
+                "(990002, 'DupTeam', 'hist_1', 'Hist Spell')"
+            )
+            cur.execute(
+                "INSERT INTO player_match_stats "
+                "(match_id, player_id, player_name, season, opponent, runs, balls_faced, "
+                "fours, sixes, \"out\", strike_rate, dot_balls, singles, doubles, triples) VALUES "
+                "(990001, 'dup_1', 'Dup Name', '2025', 'DupOpp', 120, 60, 10, 5, false, 200.00, 0, 10, 0, 0), "
+                "(990002, 'dup_2', 'Dup Name', '2026', 'DupOpp', 80, 50, 8, 2, true, 160.00, 0, 10, 0, 0), "
+                "(990001, 'hist_1', 'H. Spell', '2025', 'DupOpp', 60, 40, 6, 1, true, 150.00, 0, 10, 0, 0), "
+                "(990002, 'hist_1', 'Hist Spell', '2026', 'DupOpp', 40, 20, 4, 2, false, 200.00, 0, 4, 0, 0)"
+            )
+            cur.execute(
+                "INSERT INTO deliveries "
+                "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) VALUES "
+                "(9900001, 990001, 1, 'DupTeam', 0, 1, 'Dup Name', 'H. Spell', 'Xavier', 120, 0, 120, 0), "
+                "(9900002, 990001, 1, 'DupTeam', 0, 2, 'H. Spell', 'Dup Name', 'Xavier', 60, 0, 60, 0), "
+                "(9900003, 990002, 1, 'DupTeam', 0, 1, 'Dup Name', 'Hist Spell', 'Xavier', 80, 0, 80, 0), "
+                "(9900004, 990002, 1, 'DupTeam', 0, 2, 'Hist Spell', 'Dup Name', 'Xavier', 40, 0, 40, 0), "
+                "(9900005, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0), "
+                "(9900006, 990001, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'H. Spell', 0, 0, 0, 0), "
+                "(9900007, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0), "
+                "(9900008, 990002, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'Hist Spell', 0, 0, 0, 0)"
+            )
+            cur.execute(
+                "INSERT INTO wickets "
+                "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter_out, bowler, kind_of_wicket) VALUES "
+                "(9900001, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled'), "
+                "(9900002, 990001, 2, 'DupOpp', 0, 2, 'Bravo', 'Dup Name', 'caught'), "
+                "(9900003, 990001, 2, 'DupOpp', 0, 3, 'Charlie', 'H. Spell', 'bowled'), "
+                "(9900004, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled'), "
+                "(9900005, 990002, 2, 'DupOpp', 0, 2, 'Bravo', 'Hist Spell', 'bowled')"
+            )
+            cur.execute("REFRESH MATERIALIZED VIEW player_stats")
+
+        top_batters = client.get("/analytics/top-batters", params={"limit": 50}).json()
+        assert [(r["player_id"], r["batter"], r["runs"]) for r in top_batters[:3]] == [
+            ("dup_1", "Dup Name", 120),
+            ("hist_1", "Hist Spell", 100),
+            ("dup_2", "Dup Name", 80),
+        ]
+        orange = client.get("/analytics/orange-cap").json()
+        assert [(r["player_id"], r["batter"], r["runs"]) for r in orange[:3]] == [
+            ("dup_1", "Dup Name", 120),
+            ("hist_1", "Hist Spell", 100),
+            ("dup_2", "Dup Name", 80),
+        ]
+
+        top_bowlers = client.get("/analytics/top-bowlers").json()
+        assert [(r["player_id"], r["bowler"], r["wickets"], r["matches"]) for r in top_bowlers[:3]] == [
+            ("dup_1", "Dup Name", 2, 1),
+            ("hist_1", "Hist Spell", 2, 2),
+            ("b1", "Xavier", 2, 2),
+        ]
+        assert (top_bowlers[3]["player_id"], top_bowlers[3]["bowler"], top_bowlers[3]["wickets"]) == (
+            "dup_2",
+            "Dup Name",
+            1,
+        )
+
+        purple = client.get("/analytics/purple-cap").json()
+        assert [(r["player_id"], r["bowler"], r["wickets"]) for r in purple[:4]] == [
+            ("dup_1", "Dup Name", 2),
+            ("hist_1", "Hist Spell", 2),
+            ("b1", "Xavier", 2),
+            ("dup_2", "Dup Name", 1),
+        ]
+
+        team_bat = client.get("/teams/DupTeam/stats").json()
+        assert team_bat == [
+            {"player_id": "dup_1", "batter": "Dup Name", "runs": 120},
+            {"player_id": "hist_1", "batter": "Hist Spell", "runs": 100},
+            {"player_id": "dup_2", "batter": "Dup Name", "runs": 80},
+        ]
+
+        team_bowl = client.get("/teams/DupTeam/bowlers").json()
+        assert team_bowl == [
+            {"player_id": "dup_1", "bowler": "Dup Name", "wickets": 2},
+            {"player_id": "hist_1", "bowler": "Hist Spell", "wickets": 2},
+            {"player_id": "dup_2", "bowler": "Dup Name", "wickets": 1},
+        ]
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM wickets WHERE match_id IN (990001, 990002)")
+            cur.execute("DELETE FROM deliveries WHERE match_id IN (990001, 990002)")
+            cur.execute("DELETE FROM player_match_stats WHERE match_id IN (990001, 990002)")
+            cur.execute("DELETE FROM match_squads WHERE match_id IN (990001, 990002)")
+            cur.execute("DELETE FROM matches WHERE match_id IN (990001, 990002)")
+            cur.execute("DELETE FROM players WHERE player_id IN ('dup_1', 'dup_2', 'hist_1')")
+            cur.execute("DELETE FROM team_aliases WHERE original_name IN ('DupTeam', 'DupOpp')")
+            cur.execute("DELETE FROM teams WHERE team_id IN (9995, 9996)")
+            cur.execute("REFRESH MATERIALIZED VIEW player_stats")
+        conn.close()
+
+
+def test_scorecard_match_scoped_ids_spellings_and_unresolved_players(client, database):
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO players (player_id, player_name) VALUES "
+                "('sc_same_1', 'Same Name'), ('sc_same_2', 'Same Name'), ('sc_hist', 'Hist Full')"
+            )
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_date) VALUES "
+                "(991001, 'Reds', 'Blues', '2025', '2025-05-01'), "
+                "(991002, 'Reds', 'Blues', '2026', '2026-05-01')"
+            )
+            cur.execute(
+                "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
+                "(991001, 'Reds', 'sc_same_1', 'Same Name'), "
+                "(991001, 'Reds', 'sc_hist', 'H. Variant'), "
+                "(991002, 'Reds', 'sc_same_2', 'Same Name')"
+            )
+            cur.execute(
+                "INSERT INTO deliveries "
+                "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, delivery_seq) VALUES "
+                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'H. Variant', 'Unmapped Bowler', 4, 0, 4, 0, 1), "
+                "(9910002, 991001, 1, 'Reds', 0, 2, 'Unmapped Batter', 'H. Variant', 'Unmapped Bowler', 2, 0, 2, 0, 2), "
+                "(9910003, 991002, 1, 'Reds', 0, 1, 'Same Name', 'Same Name', 'Xavier', 6, 0, 6, 0, 1)"
+            )
+            cur.execute(
+                "INSERT INTO wickets "
+                "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter_out, bowler, kind_of_wicket) VALUES "
+                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'Unmapped Bowler', 'bowled')"
+            )
+
+        sc1_resp = client.get("/matches/991001/scorecard")
+        assert sc1_resp.status_code == 200
+        sc1 = sc1_resp.json()
+        assert sc1["innings"][0]["runs"] == 6
+        assert sc1["innings"][0]["wickets"] == 1
+        assert sc1["batting"] == [
+            {"innings_number": 1, "player_id": "sc_same_1", "batter": "Same Name", "runs": 4, "balls": 1},
+            {"innings_number": 1, "player_id": None, "batter": "Unmapped Batter", "runs": 2, "balls": 1},
+            {"innings_number": 1, "player_id": "sc_hist", "batter": "H. Variant", "runs": 0, "balls": 0},
+        ]
+        assert sc1["wickets"] == [
+            {
+                "innings_number": 1,
+                "batter_out_id": "sc_same_1",
+                "batter_out": "Same Name",
+                "bowler_id": None,
+                "bowler": "Unmapped Bowler",
+                "kind_of_wicket": "bowled",
+            }
+        ]
+
+        sc2_resp = client.get("/matches/991002/scorecard")
+        assert sc2_resp.status_code == 200
+        sc2 = sc2_resp.json()
+        assert sc2["batting"] == [
+            {"innings_number": 1, "player_id": "sc_same_2", "batter": "Same Name", "runs": 6, "balls": 1},
+        ]
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM wickets WHERE match_id IN (991001, 991002)")
+            cur.execute("DELETE FROM deliveries WHERE match_id IN (991001, 991002)")
+            cur.execute("DELETE FROM match_squads WHERE match_id IN (991001, 991002)")
+            cur.execute("DELETE FROM matches WHERE match_id IN (991001, 991002)")
+            cur.execute("DELETE FROM players WHERE player_id IN ('sc_same_1', 'sc_same_2', 'sc_hist')")
         conn.close()

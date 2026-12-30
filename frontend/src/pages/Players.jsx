@@ -5,6 +5,7 @@ import api, { parseTotalCount } from "../services/api";
 import Pagination from "../components/Pagination";
 import PlayerTable from "../components/PlayerTable";
 import SearchBar from "../components/SearchBar";
+import { isObjectArray } from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -65,7 +66,16 @@ function Players() {
       .then((response) => {
         if (!active) return;
 
-        if (!Array.isArray(response.data)) {
+        if (
+          !isObjectArray(response.data) ||
+          !response.data.every(
+            (player) =>
+              player.player_id !== null &&
+              player.player_id !== undefined &&
+              player.player_id !== "" &&
+              typeof player.player_name === "string"
+          )
+        ) {
           setPlayers([]);
           setTotal(null);
           setError("Unexpected response format while loading players.");

@@ -1,22 +1,28 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.cricket import BOWLER_WICKETS, NOT_A_DISMISSAL, REGULAR_INNINGS
 from app.db.database import get_db
+from app.schemas.analytics import (
+    DashboardResponse,
+    OrangeCapResponse,
+    PurpleCapResponse,
+    TopBatterResponse,
+    TopBowlerResponse,
+    TopTeamResponse,
+)
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
 
-
-from fastapi import Query
-
-@router.get("/top-batters")
+@router.get("/top-batters", response_model=list[TopBatterResponse])
 def top_batters(
     limit: int = Query(default=10, ge=1, le=50),
     db: Session = Depends(get_db)
 ):
     query = text("""
         SELECT
+            player_id,
             batter,
             runs,
             balls_faced,
@@ -49,7 +55,7 @@ def _bowler_table(db: Session, limit: int = 10):
               AND w.kind_of_wicket IN {BOWLER_WICKETS}
             GROUP BY s.player_id
         )
-        SELECT p.player_name AS bowler, t.wickets, b.matches
+        SELECT p.player_id, p.player_name AS bowler, t.wickets, b.matches
         FROM taken t
         JOIN bowled b ON b.player_id = t.player_id
         JOIN players p ON p.player_id = t.player_id
@@ -60,12 +66,12 @@ def _bowler_table(db: Session, limit: int = 10):
     return [dict(row._mapping) for row in db.execute(query, {"limit": limit})]
 
 
-@router.get("/top-bowlers")
+@router.get("/top-bowlers", response_model=list[TopBowlerResponse])
 def top_bowlers(db: Session = Depends(get_db)):
     return _bowler_table(db)
 
 
-@router.get("/dashboard")
+@router.get("/dashboard", response_model=DashboardResponse)
 def dashboard(db: Session = Depends(get_db)):
     query = text(f"""
         SELECT
@@ -103,7 +109,7 @@ def dashboard(db: Session = Depends(get_db)):
 
     return dict(result._mapping)
 
-@router.get("/top-teams")
+@router.get("/top-teams", response_model=list[TopTeamResponse])
 def top_teams(db: Session = Depends(get_db)):
     query = text("""
         SELECT
@@ -122,10 +128,11 @@ def top_teams(db: Session = Depends(get_db)):
 
     return [dict(row._mapping) for row in result]
 
-@router.get("/orange-cap")
+@router.get("/orange-cap", response_model=list[OrangeCapResponse])
 def orange_cap(db: Session = Depends(get_db)):
     query = text("""
         SELECT
+            player_id,
             batter,
             runs
         FROM player_stats
@@ -138,9 +145,9 @@ def orange_cap(db: Session = Depends(get_db)):
     return [dict(row._mapping) for row in result]
 
 
-@router.get("/purple-cap")
+@router.get("/purple-cap", response_model=list[PurpleCapResponse])
 def purple_cap(db: Session = Depends(get_db)):
     return [
-        {"bowler": row["bowler"], "wickets": row["wickets"]}
+        {"player_id": row["player_id"], "bowler": row["bowler"], "wickets": row["wickets"]}
         for row in _bowler_table(db)
     ]

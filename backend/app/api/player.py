@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, text
 
 from app.db.database import get_db
 from app.models.match_squad import MatchSquad
@@ -43,10 +43,7 @@ def get_players(
     )
     return query.order_by(*order).offset(skip).limit(limit).all()
 
-
-from sqlalchemy import text
-
-@router.get("/players/search")
+@router.get("/players/search", response_model=list[PlayerResponse])
 def search_players(
     q: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),

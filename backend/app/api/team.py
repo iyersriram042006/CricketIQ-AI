@@ -1,16 +1,33 @@
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
 from app.core.cricket import BOWLER_WICKETS, REGULAR_INNINGS
 from app.db.database import get_db
-from app.models.team import Team
-from app.schemas.team import TeamResponse
+from app.schemas.team import (
+    TeamBatterStatResponse,
+    TeamBowlerStatResponse,
+    TeamComparisonResponse,
+    TeamProfileResponse,
+    TeamRecentFormEntry,
+    TeamRecordsResponse,
+    TeamResponse,
+    TeamSearchResponse,
+)
 
 router = APIRouter()
 
 
-@router.get("/teams")
+def _ensure_team_exists(db: Session, team_name: str) -> None:
+    team_exists = db.execute(
+        text("SELECT 1 FROM team_aliases WHERE canonical_name = :team_name"),
+        {"team_name": team_name},
+    ).first()
+    if team_exists is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+
+@router.get("/teams", response_model=list[TeamResponse])
 def get_teams(db: Session = Depends(get_db)):
     query = text("""
         SELECT
@@ -27,10 +44,8 @@ def get_teams(db: Session = Depends(get_db)):
 
     return result
 
-from fastapi import Query
 
-
-@router.get("/teams/search")
+@router.get("/teams/search", response_model=list[TeamSearchResponse])
 def search_teams(
     q: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
@@ -58,7 +73,7 @@ def search_teams(
 # IMPORTANT: Keep this BEFORE /teams/{team_name}
 # ===========================
 
-@router.get("/teams/compare")
+@router.get("/teams/compare", response_model=TeamComparisonResponse)
 def compare_teams(
     team1: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
     team2: str = Query(..., min_length=1, max_length=100, pattern=r"\S"),
@@ -110,7 +125,7 @@ def compare_teams(
 # TEAM PROFILE
 # ===========================
 
-@router.get("/teams/{team_name}")
+@router.get("/teams/{team_name}", response_model=TeamProfileResponse)
 def get_team(
     team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
@@ -218,13 +233,16 @@ def get_team(
 # TEAM TOP BATTERS
 # ===========================
 
-@router.get("/teams/{team_name}/stats")
+@router.get("/teams/{team_name}/stats", response_model=list[TeamBatterStatResponse])
 def get_team_stats(
     team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_team_exists(db, team_name)
+
     query = text(f"""
         SELECT
+            p.player_id,
             p.player_name AS batter,
             SUM(d.batter_runs) AS runs
         FROM deliveries d
@@ -248,13 +266,16 @@ def get_team_stats(
 # TEAM TOP BOWLERS
 # ===========================
 
-@router.get("/teams/{team_name}/bowlers")
+@router.get("/teams/{team_name}/bowlers", response_model=list[TeamBowlerStatResponse])
 def get_team_bowlers(
     team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_team_exists(db, team_name)
+
     query = text(f"""
         SELECT
+            p.player_id,
             p.player_name AS bowler,
             COUNT(*) AS wickets
         FROM wickets w
@@ -305,11 +326,13 @@ def get_team_bowlers(
 # TEAM RECENT FORM
 # ===========================
 
-@router.get("/teams/{team_name}/recent-form")
+@router.get("/teams/{team_name}/recent-form", response_model=list[TeamRecentFormEntry])
 def get_team_recent_form(
     team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_team_exists(db, team_name)
+
     query = text("""
         SELECT
             m.season,
@@ -364,11 +387,13 @@ def get_team_recent_form(
 # TEAM RECORDS
 # ===========================
 
-@router.get("/teams/{team_name}/records")
+@router.get("/teams/{team_name}/records", response_model=TeamRecordsResponse)
 def get_team_records(
     team_name: str = Path(..., min_length=1, max_length=100, pattern=r"\S"),
     db: Session = Depends(get_db),
 ):
+    _ensure_team_exists(db, team_name)
+
     query = text("""
         SELECT
             MAX(chase_score) AS highest_successful_chase

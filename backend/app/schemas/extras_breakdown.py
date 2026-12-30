@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ExtrasBreakdownResponse(BaseModel):
@@ -10,5 +10,4 @@ class ExtrasBreakdownResponse(BaseModel):
     extra_type: str
     extra_runs: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

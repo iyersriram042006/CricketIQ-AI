@@ -1,11 +1,14 @@
 # app/db/database.py
 # CricketIQ AI - Database connection setup using SQLAlchemy 2.0 style.
 
+import logging
 import os
 from dotenv import load_dotenv
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
+
+logger = logging.getLogger("cricketiq.database")
 
 # ---------------------------------------------------------------------
 # STEP 1: Load environment variables
@@ -54,7 +57,21 @@ class Base(DeclarativeBase):
 # ---------------------------------------------------------------------
 def get_db():
     db = SessionLocal()
+    failed = False
     try:
         yield db
+    except Exception:
+        failed = True
+        try:
+            db.rollback()
+        except Exception:
+            logger.warning("Database session rollback failed during exception cleanup")
+        raise
     finally:
-        db.close()
+        if failed:
+            try:
+                db.close()
+            except Exception:
+                logger.warning("Database session close failed during exception cleanup")
+        else:
+            db.close()

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
+from app.core.validation import ensure_match_exists
 from app.db.database import get_db
 from app.models.extras_breakdown import ExtrasBreakdown
 from app.schemas.extras_breakdown import ExtrasBreakdownResponse
@@ -28,6 +29,8 @@ def get_match_extras(
     match_id: int = Path(..., ge=1, le=2147483647),
     db: Session = Depends(get_db),
 ):
+    ensure_match_exists(db, match_id)
+
     return (
         db.query(ExtrasBreakdown)
         .filter(ExtrasBreakdown.match_id == match_id)

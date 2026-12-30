@@ -33,11 +33,20 @@ function TeamTable({ teams }) {
 
                 <div className="flex items-center gap-4">
 
-                  <img
-                    src={TEAM_LOGOS[team.team_name]}
-                    alt={team.team_name}
-                    className="h-10 w-10 object-contain"
-                  />
+                  {TEAM_LOGOS[team.team_name] ? (
+                    <img
+                      src={TEAM_LOGOS[team.team_name]}
+                      alt={team.team_name}
+                      className="h-10 w-10 object-contain"
+                    />
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="flex h-10 w-10 items-center justify-center rounded bg-slate-700 text-sm font-semibold text-slate-300"
+                    >
+                      {team.team_name?.charAt(0)?.toUpperCase() || "–"}
+                    </div>
+                  )}
 
                   <span className="font-medium">
                     {team.team_name}
