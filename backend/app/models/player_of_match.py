@@ -9,7 +9,8 @@ class PlayerOfMatch(Base):
     match_id = Column(
         Integer,
         ForeignKey("matches.match_id"),
-        primary_key=True
+        primary_key=True,
+        autoincrement=False,
     )
 
     player_id = Column(

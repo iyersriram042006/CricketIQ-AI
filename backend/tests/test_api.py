@@ -185,7 +185,7 @@ def test_venues_ordering(client, database):
             cur.execute("INSERT INTO venues (venue_id, venue_name, city) VALUES (10, 'Alpha Ground', 'Town')")
         response = client.get("/venues")
         assert response.status_code == 200
-        assert [v["venue_id"] for v in response.json()] == [10, 20]
+        assert [v["venue_id"] for v in response.json()] == [1, 10, 20]
     finally:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM venues WHERE venue_id IN (10, 20)")
@@ -278,6 +278,18 @@ def test_player_opponents_and_venues_tie_breaking_uses_canonical_alias(client, d
         with conn.cursor() as cur:
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('tie_p', 'Tie Batter')")
             cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
+                "(900201, 'Reds', 'Blues'), (900202, 'Reds', 'Blues'), (900203, 'Reds', 'Blues')"
+            )
+            cur.execute(
+                "INSERT INTO teams (team_id, team_name) VALUES "
+                "(900201, 'Zeta Opp'), (900202, 'Beta Opp'), (900203, 'Alpha Opp')"
+            )
+            cur.execute(
+                "INSERT INTO venues (venue_id, venue_name) VALUES "
+                "(900201, 'Zeta Ground'), (900202, 'Mid Ground')"
+            )
+            cur.execute(
                 "INSERT INTO team_aliases (original_name, canonical_name) "
                 "VALUES ('AA Raw Opp', 'Zeta Opp'), ('Beta Opp', 'Beta Opp'), ('Alpha Opp', 'Alpha Opp')"
             )
@@ -315,6 +327,9 @@ def test_player_opponents_and_venues_tie_breaking_uses_canonical_alias(client, d
             cur.execute(
                 "DELETE FROM venue_aliases WHERE original_name IN ('AA Raw Ground', 'Mid Ground')"
             )
+            cur.execute("DELETE FROM venues WHERE venue_id IN (900201, 900202)")
+            cur.execute("DELETE FROM teams WHERE team_id IN (900201, 900202, 900203)")
+            cur.execute("DELETE FROM matches WHERE match_id IN (900201, 900202, 900203)")
             cur.execute("DELETE FROM players WHERE player_id = 'tie_p'")
         conn.close()
 
@@ -334,6 +349,19 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
     player_ids = [pid for pid, _ in oc_rows + tb_rows + ts_rows] + ["dup_b2", "dup_b1"]
     try:
         with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO teams (team_id, team_name) VALUES (900301, 'TieTeam'), (900302, 'OppTeam')"
+            )
+            for offset, tname in enumerate(team_names, start=3):
+                cur.execute(
+                    "INSERT INTO teams (team_id, team_name) VALUES (%s, %s)",
+                    (900300 + offset, tname),
+                )
+            cur.execute("INSERT INTO venues (venue_id, venue_name) VALUES (900301, 'Venue_K')")
+            cur.execute(
+                "INSERT INTO matches (match_id, team_1, team_2) VALUES (900300, 'TieTeam', 'OppTeam')"
+            )
+            match_ids.append(900300)
             cur.execute(
                 "INSERT INTO team_aliases (original_name, canonical_name) VALUES "
                 "('TieTeam', 'TieTeam'), ('OppTeam', 'OppTeam')"
@@ -503,10 +531,15 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
             cur.execute("DELETE FROM player_match_stats WHERE match_id = 900300")
             cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
             cur.execute("DELETE FROM players WHERE player_id = ANY(%s)", (player_ids,))
-            cur.execute("DELETE FROM venue_aliases WHERE original_name = 'AA Raw Venue'")
             cur.execute(
                 "DELETE FROM team_aliases WHERE original_name = ANY(%s)",
                 (["TieTeam", "OppTeam", *team_names],),
+            )
+            cur.execute("DELETE FROM venue_aliases WHERE original_name = 'AA Raw Venue'")
+            cur.execute("DELETE FROM venues WHERE venue_id = 900301")
+            cur.execute(
+                "DELETE FROM teams WHERE team_id = ANY(%s)",
+                ([900301, 900302, *(900303 + i for i in range(len(team_names)))],),
             )
             cur.execute("REFRESH MATERIALIZED VIEW player_stats")
         conn.close()
@@ -942,6 +975,7 @@ def test_venues_pagination(client, database):
     conn = psycopg2.connect(database)
     conn.autocommit = True
     venue_ids = [910000 + i for i in range(1, 106)]
+    all_venue_ids = [1, *venue_ids]
     try:
         with conn.cursor() as cur:
             for vid in reversed(venue_ids):
@@ -952,19 +986,19 @@ def test_venues_pagination(client, database):
 
         default_page = client.get("/venues").json()
         assert len(default_page) == 100
-        assert [v["venue_id"] for v in default_page] == venue_ids[:100]
+        assert [v["venue_id"] for v in default_page] == all_venue_ids[:100]
 
-        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 1}).json()] == [venue_ids[0]]
-        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 500}).json()] == venue_ids
+        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 1}).json()] == [all_venue_ids[0]]
+        assert [v["venue_id"] for v in client.get("/venues", params={"limit": 500}).json()] == all_venue_ids
 
         p1 = [v["venue_id"] for v in client.get("/venues", params={"skip": 0, "limit": 40}).json()]
         p2 = [v["venue_id"] for v in client.get("/venues", params={"skip": 40, "limit": 40}).json()]
         p3 = [v["venue_id"] for v in client.get("/venues", params={"skip": 80, "limit": 40}).json()]
-        assert (len(p1), len(p2), len(p3)) == (40, 40, 25)
+        assert (len(p1), len(p2), len(p3)) == (40, 40, 26)
         assert not (set(p1) & set(p2)) and not (set(p2) & set(p3)) and not (set(p1) & set(p3))
-        assert p1 + p2 + p3 == venue_ids
+        assert p1 + p2 + p3 == all_venue_ids
 
-        assert client.get("/venues", params={"skip": 105, "limit": 10}).json() == []
+        assert client.get("/venues", params={"skip": 106, "limit": 10}).json() == []
         assert client.get("/venues", params={"skip": 1000000, "limit": 500}).json() == []
     finally:
         with conn.cursor() as cur:
@@ -1175,6 +1209,7 @@ def test_matches_filters_null_venue_pagination_and_total_count(client, database)
     match_ids = [950001, 950002, 950003, 950004]
     try:
         with conn.cursor() as cur:
+            cur.execute("INSERT INTO teams (team_id, team_name) VALUES (950001, 'NewCanonicalTeam')")
             cur.execute(
                 "INSERT INTO team_aliases (original_name, canonical_name) "
                 "VALUES ('OldAliasTeam', 'NewCanonicalTeam')"
@@ -1241,6 +1276,7 @@ def test_matches_filters_null_venue_pagination_and_total_count(client, database)
         with conn.cursor() as cur:
             cur.execute("DELETE FROM matches WHERE match_id = ANY(%s)", (match_ids,))
             cur.execute("DELETE FROM team_aliases WHERE original_name = 'OldAliasTeam'")
+            cur.execute("DELETE FROM teams WHERE team_id = 950001")
         conn.close()
 
 
@@ -1681,7 +1717,10 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
-            cur.execute("INSERT INTO teams (team_id, team_name) VALUES (9999, 'EmptyCanonicalTeam')")
+            cur.execute(
+                "INSERT INTO teams (team_id, team_name) VALUES "
+                "(9998, 'AliasCanonicalTeam'), (9999, 'EmptyCanonicalTeam')"
+            )
             cur.execute(
                 "INSERT INTO team_aliases (original_name, canonical_name) VALUES "
                 "('EmptyCanonicalTeam', 'EmptyCanonicalTeam'), "
@@ -1758,7 +1797,7 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
                 "DELETE FROM team_aliases WHERE original_name IN "
                 "('EmptyCanonicalTeam', 'AliasOnlyName', 'AliasCanonicalTeam')"
             )
-            cur.execute("DELETE FROM teams WHERE team_id = 9999")
+            cur.execute("DELETE FROM teams WHERE team_id IN (9998, 9999)")
         conn.close()
 
 

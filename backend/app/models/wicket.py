@@ -1,12 +1,24 @@
-from sqlalchemy import Column, ForeignKey, Integer, SmallInteger, Text
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, SmallInteger, Text
 
 from app.db.database import Base
 
 
 class Wicket(Base):
     __tablename__ = "wickets"
+    __table_args__ = (
+        CheckConstraint(
+            "kind_of_wicket IN ("
+            "'caught', 'bowled', 'lbw', 'run out', 'stumped', 'hit wicket', "
+            "'retired hurt', 'retired out', 'obstructing the field', "
+            "'caught and bowled', 'hit the ball twice', 'timed out', 'retired not out'"
+            ")",
+            name="wickets_kind_of_wicket_check",
+        ),
+        Index("idx_wickets_batter_out", "batter_out"),
+        Index("idx_wickets_match_id", "match_id"),
+    )
 
-    wicket_id = Column(Integer, primary_key=True, index=True)
+    wicket_id = Column(Integer, primary_key=True, autoincrement=True)
 
     match_id = Column(
         Integer,

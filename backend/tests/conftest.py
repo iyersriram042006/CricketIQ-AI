@@ -62,6 +62,10 @@ def recreate(name):
 
 
 MIGRATION = BACKEND / "migrations/001_analytics_repair.sql"
+MIGRATION_002 = BACKEND / "migrations/002_schema_integrity.sql"
+MIGRATION_003 = BACKEND / "migrations/003_wicket_constraint.sql"
+MIGRATION_004 = BACKEND / "migrations/004_statistics_integrity.sql"
+MIGRATION_005 = BACKEND / "migrations/005_indexes.sql"
 
 
 def create_baseline(cur):
@@ -79,6 +83,10 @@ def build_database(url, project):
     with conn.cursor() as cur:
         create_baseline(cur)
         cur.execute(MIGRATION.read_text())
+        cur.execute(MIGRATION_002.read_text())
+        cur.execute(MIGRATION_003.read_text())
+        cur.execute(MIGRATION_004.read_text())
+        cur.execute(MIGRATION_005.read_text())
         for csv_name, (table, columns) in TABLES.items():
             with open(project / "data/processed" / f"{csv_name}.csv", newline="") as handle:
                 reader = csv.reader(handle)
@@ -90,6 +98,7 @@ def build_database(url, project):
         for team_id, (team,) in enumerate(cur.fetchall(), start=1):
             cur.execute("INSERT INTO teams VALUES (%s, %s)", (team_id, team))
             cur.execute("INSERT INTO team_aliases VALUES (%s, %s)", (team, team))
+        cur.execute("INSERT INTO venues (venue_id, venue_name) VALUES (1, 'New Ground')")
         cur.execute("INSERT INTO venue_aliases VALUES ('Old Ground', 'New Ground')")
 
     conn.autocommit = False
