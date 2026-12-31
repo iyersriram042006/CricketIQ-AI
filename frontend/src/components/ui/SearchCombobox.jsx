@@ -20,12 +20,18 @@ function SearchCombobox({
   minChars = 2,
   debounceMs = 300,
   maxLength = 100,
+  onSelectItem = null,
+  externalDisplay = null,
 }) {
   const listboxId = useId();
   const containerRef = useRef(null);
   const skipNextFetchRef = useRef(false);
   const selectedLabelRef = useRef(null);
   const onSelectRef = useRef(onSelect);
+  const onSelectItemRef = useRef(onSelectItem);
+  const lastExternalNonceRef = useRef(null);
+  const queryRef = useRef("");
+  const cancelActiveSearchRef = useRef(() => {});
 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -37,7 +43,29 @@ function SearchCombobox({
 
   useEffect(() => {
     onSelectRef.current = onSelect;
-  }, [onSelect]);
+    onSelectItemRef.current = onSelectItem;
+  }, [onSelect, onSelectItem]);
+
+  useEffect(() => {
+    if (!externalDisplay || externalDisplay.nonce === lastExternalNonceRef.current) {
+      return;
+    }
+    lastExternalNonceRef.current = externalDisplay.nonce;
+    const nextText = typeof externalDisplay.text === "string" ? externalDisplay.text : "";
+    cancelActiveSearchRef.current();
+    if (queryRef.current !== nextText) {
+      skipNextFetchRef.current = true;
+    }
+    selectedLabelRef.current = nextText || null;
+    queryRef.current = nextText;
+    setQuery(nextText);
+    setResults([]);
+    setError(null);
+    setLoading(false);
+    setOpen(false);
+    setActiveIndex(-1);
+    setHasFetched(false);
+  }, [externalDisplay]);
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -56,6 +84,7 @@ function SearchCombobox({
   }, []);
 
   useEffect(() => {
+    queryRef.current = query;
     if (skipNextFetchRef.current) {
       skipNextFetchRef.current = false;
       return undefined;
@@ -110,10 +139,18 @@ function SearchCombobox({
         });
     }, debounceMs);
 
-    return () => {
+    const cancelSearch = () => {
       active = false;
       clearTimeout(timeout);
       controller.abort();
+    };
+    cancelActiveSearchRef.current = cancelSearch;
+
+    return () => {
+      cancelSearch();
+      if (cancelActiveSearchRef.current === cancelSearch) {
+        cancelActiveSearchRef.current = () => {};
+      }
     };
   }, [query, searchPath, validateItems, resourceLabel, minChars, debounceMs]);
 
@@ -122,6 +159,7 @@ function SearchCombobox({
     const itemLabel = getItemLabel(item);
     skipNextFetchRef.current = true;
     selectedLabelRef.current = itemLabel;
+    queryRef.current = itemLabel;
     setQuery(itemLabel);
     setResults([]);
     setError(null);
@@ -130,6 +168,7 @@ function SearchCombobox({
     setActiveIndex(-1);
     setHasFetched(false);
     onSelectRef.current?.(itemValue);
+    onSelectItemRef.current?.({ value: itemValue, label: itemLabel });
   };
 
   const handleChange = (event) => {
@@ -137,6 +176,7 @@ function SearchCombobox({
     if (selectedLabelRef.current !== null && nextValue !== selectedLabelRef.current) {
       selectedLabelRef.current = null;
       onSelectRef.current?.("");
+      onSelectItemRef.current?.(null);
     }
     setQuery(nextValue);
   };

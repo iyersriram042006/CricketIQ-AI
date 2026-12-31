@@ -125,10 +125,15 @@ describe("Dashboard and Analytics widgets", () => {
     // Analytics remains fully functional with shared widgets
     mockEndpointMap();
     renderWithRouter(<Analytics />, { route: "/analytics" });
+    expect(await screen.findByRole("heading", { name: "IPL Analytics" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Top 10 Batters" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Top 10 Bowlers" })).toBeInTheDocument();
-    expect(await screen.findByText("🟠 Orange Cap")).toBeInTheDocument();
-    expect(screen.getByText("🟣 Purple Cap")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Orange Cap" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Purple Cap" })).toBeInTheDocument();
+    expect(screen.getByText("All-time cumulative run-scoring leaders")).toBeInTheDocument();
+    expect(screen.getByText("All-time cumulative wicket-taking leaders")).toBeInTheDocument();
+    expect(screen.getByText("All-Time Runs")).toBeInTheDocument();
+    expect(screen.getByText("All-Time Wickets")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Top Teams" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Top Run Scorers" })).toBeInTheDocument();
   });
@@ -155,7 +160,7 @@ describe("Dashboard and Analytics widgets", () => {
         Component: OrangeCapTable,
         data: ORANGE_CAP_FIXTURE,
         empty: "No Orange Cap data available.",
-        present: "9336",
+        present: "9,336",
       },
       {
         name: "PurpleCapTable",
@@ -287,5 +292,100 @@ describe("Dashboard and Analytics widgets", () => {
       await within(teamsContainer).findByRole("region", { name: "Top Teams table" }),
     ).toHaveClass("overflow-x-auto");
     expect(teamsContainer.firstElementChild.className).not.toContain("text-white");
+  });
+
+  it("isolates Orange Cap and Purple Cap failures, links canonical player IDs, wraps in ResponsiveTable, and aborts on unmount", async () => {
+    const user = userEvent.setup();
+    const counts = {};
+    const spy = vi.spyOn(api, "get").mockImplementation((url) => {
+      counts[url] = (counts[url] || 0) + 1;
+      if (url === "/analytics/orange-cap") {
+        return counts[url] === 1
+          ? Promise.reject(createAxiosError(500))
+          : Promise.resolve({
+              data: [
+                { player_id: "ba607b88", batter: "V Kohli", runs: 9336 },
+                { player_id: null, batter: "Unknown Batter", runs: null },
+              ],
+            });
+      }
+      if (url === "/analytics/purple-cap") {
+        return Promise.resolve({
+          data: [
+            { player_id: "bw000001", bowler: "YS Chahal", wickets: 233 },
+            { player_id: "", bowler: "Zero Bowler", wickets: 0 },
+          ],
+        });
+      }
+      if (url === "/analytics/top-batters") return Promise.resolve({ data: TOP_BATTERS_FIXTURE });
+      if (url === "/analytics/top-bowlers") return Promise.resolve({ data: TOP_BOWLERS_FIXTURE });
+      if (url === "/analytics/top-teams") return Promise.resolve({ data: TOP_TEAMS_FIXTURE });
+      return Promise.reject(new Error(`Unexpected URL: ${url}`));
+    });
+
+    const { unmount } = renderWithRouter(<Analytics />, { route: "/analytics" });
+    expect(await screen.findByRole("heading", { name: "IPL Analytics" })).toBeInTheDocument();
+
+    const orangeRegion = screen.getByRole("region", { name: "Orange Cap" });
+    expect(
+      await within(orangeRegion).findByText("Unable to load data. Please try again."),
+    ).toBeInTheDocument();
+
+    // Unrelated widgets remain visible while Orange Cap fails
+    const purpleRegion = screen.getByRole("region", { name: "Purple Cap" });
+    expect(await within(purpleRegion).findByRole("link", { name: "YS Chahal" })).toHaveAttribute(
+      "href",
+      "/players/bw000001",
+    );
+    expect(within(purpleRegion).queryByRole("link", { name: "Zero Bowler" })).not.toBeInTheDocument();
+    expect(within(purpleRegion).getByText("0")).toBeInTheDocument();
+    expect(within(purpleRegion).getByRole("region", { name: "Purple Cap table" })).toHaveClass(
+      "overflow-x-auto",
+    );
+
+    const teamsRegion = screen.getByRole("region", { name: "Top Teams" });
+    expect(await within(teamsRegion).findByRole("img", { name: "Pune Warriors" })).toBeInTheDocument();
+    expect(within(teamsRegion).getByText("ZW")).toBeInTheDocument();
+
+    // Retrying Orange Cap refetches only /analytics/orange-cap
+    await user.click(within(orangeRegion).getByRole("button", { name: "Retry" }));
+    expect(await within(orangeRegion).findByRole("link", { name: "V Kohli" })).toHaveAttribute(
+      "href",
+      "/players/ba607b88",
+    );
+    expect(within(orangeRegion).queryByRole("link", { name: "Unknown Batter" })).not.toBeInTheDocument();
+    expect(within(orangeRegion).getByText("9,336")).toBeInTheDocument();
+    expect(within(orangeRegion).getByText("–")).toBeInTheDocument();
+    expect(within(orangeRegion).getByRole("region", { name: "Orange Cap table" })).toHaveClass(
+      "overflow-x-auto",
+    );
+
+    expect(counts["/analytics/orange-cap"]).toBe(2);
+    expect(counts["/analytics/purple-cap"]).toBe(1);
+    expect(counts["/analytics/top-bowlers"]).toBe(1);
+    expect(counts["/analytics/top-teams"]).toBe(1);
+    // Separate table + chart calls to /analytics/top-batters preserved
+    expect(counts["/analytics/top-batters"]).toBe(2);
+    expect(Object.keys(counts).sort()).toEqual([
+      "/analytics/orange-cap",
+      "/analytics/purple-cap",
+      "/analytics/top-batters",
+      "/analytics/top-bowlers",
+      "/analytics/top-teams",
+    ]);
+    unmount();
+
+    // Unmount aborts both cap requests
+    const signals = [];
+    spy.mockImplementation((_url, config) => {
+      signals.push(config.signal);
+      return new Promise(() => {});
+    });
+    const { unmount: unmountOrange } = renderWithRouter(<OrangeCapTable />);
+    const { unmount: unmountPurple } = renderWithRouter(<PurpleCapTable />);
+    expect(signals).toHaveLength(2);
+    unmountOrange();
+    unmountPurple();
+    expect(signals.every((s) => s.aborted)).toBe(true);
   });
 });

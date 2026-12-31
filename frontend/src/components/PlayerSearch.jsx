@@ -16,7 +16,13 @@ const getPlayerLabel = (player) => player.player_name;
 const getPlayerKey = (player, index) =>
   getPlayerRowKey(player.player_id, player.player_name, index);
 
-function PlayerSearch({ onSelect, label = "Search player", placeholder = "Search player..." }) {
+function PlayerSearch({
+  onSelect,
+  onSelectItem = null,
+  externalDisplay = null,
+  label = "Search player",
+  placeholder = "Search player...",
+}) {
   return (
     <SearchCombobox
       label={label}
@@ -27,6 +33,8 @@ function PlayerSearch({ onSelect, label = "Search player", placeholder = "Search
       getItemLabel={getPlayerLabel}
       getItemKey={getPlayerKey}
       onSelect={onSelect}
+      onSelectItem={onSelectItem}
+      externalDisplay={externalDisplay}
       emptyText="No players found."
       resourceLabel="Players"
     />

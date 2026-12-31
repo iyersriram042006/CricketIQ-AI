@@ -1,23 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
 import NavDrawer from "./shell/NavDrawer";
 import TopNav from "./shell/TopNav";
 
 function Layout({ children }) {
-  const { pathname } = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef(null);
-  const isMigratedPage =
-    pathname === "/" ||
-    pathname === "/players" ||
-    pathname === "/players/" ||
-    /^\/players\/[^/]+\/?$/.test(pathname) ||
-    pathname === "/teams" ||
-    pathname === "/teams/" ||
-    /^\/teams\/[^/]+\/?$/.test(pathname) ||
-    pathname === "/matches" ||
-    pathname === "/matches/" ||
-    /^\/matches\/[^/]+\/?$/.test(pathname);
 
   const handleOpenDrawer = useCallback(() => setDrawerOpen(true), []);
   const handleCloseDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -69,16 +56,9 @@ function Layout({ children }) {
           id="main-content"
           className="w-full min-w-0 flex-1 px-3 py-3 sm:px-6 sm:py-5 lg:px-8"
         >
-          {isMigratedPage ? (
-            <div className="mx-auto w-full min-w-0 max-w-[1360px]">
-              {children}
-            </div>
-          ) : (
-            /* Temporary dark surface wrapper keeps unmigrated pages readable in Light mode until Step 2H+ */
-            <div className="mx-auto w-full min-w-0 max-w-[1360px] rounded-2xl border border-border-subtle bg-slate-950 p-4 text-white sm:p-6 lg:p-8">
-              {children}
-            </div>
-          )}
+          <div className="mx-auto w-full min-w-0 max-w-[1360px]">
+            {children}
+          </div>
         </main>
 
         <footer className="w-full px-3 py-5 sm:px-6 lg:px-8">

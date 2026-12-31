@@ -1,18 +1,32 @@
 import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Users } from "lucide-react";
 
 import api from "../services/api";
 import PlayerSearch from "../components/PlayerSearch";
 import ErrorBanner from "../components/ErrorBanner";
+import PlayerComparisonResults from "../components/comparison/PlayerComparisonResults";
 import {
-  formatStat,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+} from "../components/ui";
+import {
   getApiErrorMessage,
   isCanceledError,
   isObjectArray,
 } from "../utils/errors";
 
+const EMPTY_SLOT = { value: "", label: "" };
+
 function PlayerComparison() {
-  const [player1, setPlayer1] = useState("");
-  const [player2, setPlayer2] = useState("");
+  const [slot1, setSlot1] = useState(EMPTY_SLOT);
+  const [slot2, setSlot2] = useState(EMPTY_SLOT);
+  const [display1, setDisplay1] = useState(null);
+  const [display2, setDisplay2] = useState(null);
 
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -21,11 +35,9 @@ function PlayerComparison() {
 
   const controllerRef = useRef(null);
   const lastRequestRef = useRef(null);
+  const swapNonceRef = useRef(0);
 
   useEffect(() => {
-    setPlayer1("");
-    setPlayer2("");
-
     return () => {
       controllerRef.current?.abort();
     };
@@ -70,8 +82,8 @@ function PlayerComparison() {
   };
 
   const comparePlayers = () => {
-    if (!player1 || !player2) return;
-    runComparison({ player1, player2 });
+    if (!slot1.value || !slot2.value) return;
+    runComparison({ player1: slot1.value, player2: slot2.value });
   };
 
   const retryComparison = () => {
@@ -79,37 +91,84 @@ function PlayerComparison() {
     runComparison(lastRequestRef.current);
   };
 
+  const swapPlayers = () => {
+    swapNonceRef.current += 1;
+    const nonce = swapNonceRef.current;
+    const next1 = slot2;
+    const next2 = slot1;
+    setSlot1(next1);
+    setSlot2(next2);
+    setDisplay1({ text: next1.label, nonce });
+    setDisplay2({ text: next2.label, nonce });
+  };
+
+  const canCompare = Boolean(slot1.value && slot2.value) && !loading;
+  const canSwap = Boolean(slot1.value || slot2.value || slot1.label || slot2.label);
+
   return (
-    <div className="text-white">
-
-      <h1 className="mb-8 text-5xl font-bold">
-        Player Comparison
-      </h1>
-
-      <div className="mb-8 grid gap-4 md:grid-cols-3">
-
-        <PlayerSearch
-          onSelect={setPlayer1}
+    <div className="flex min-w-0 flex-col gap-6 sm:gap-8">
+      <Card as="section" padding="lg">
+        <PageHeader
+          eyebrow="Head-to-Head Statistical Workspace"
+          title="Player Comparison"
+          description="Select two batters to compare cumulative IPL batting totals side by side in exact API order."
+          actions={<Badge variant="primary">All-Time Batting</Badge>}
         />
+      </Card>
 
-        <PlayerSearch
-          onSelect={setPlayer2}
-        />
+      <Card as="section" padding="md" className="flex flex-col gap-4">
+        <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr_auto]">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+              Player 1
+            </span>
+            <PlayerSearch
+              label="Search player 1"
+              onSelectItem={(item) => setSlot1(item ?? EMPTY_SLOT)}
+              externalDisplay={display1}
+            />
+          </div>
 
-        <button
-          type="button"
-          onClick={comparePlayers}
-          disabled={!player1 || !player2 || loading}
-          className="rounded-lg bg-blue-600 px-6 py-3 hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-600"
-        >
-          {loading ? "Comparing..." : "Compare"}
-        </button>
+          <div className="flex justify-center md:pb-0.5">
+            <IconButton
+              label="Swap players"
+              variant="surface"
+              onClick={swapPlayers}
+              disabled={!canSwap}
+            >
+              <ArrowLeftRight size={16} aria-hidden="true" />
+            </IconButton>
+          </div>
 
-      </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+              Player 2
+            </span>
+            <PlayerSearch
+              label="Search player 2"
+              onSelectItem={(item) => setSlot2(item ?? EMPTY_SLOT)}
+              externalDisplay={display2}
+            />
+          </div>
+
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            loading={loading}
+            disabled={!canCompare}
+            onClick={comparePlayers}
+            className="w-full md:w-auto md:min-w-[132px]"
+          >
+            {loading ? "Comparing..." : "Compare"}
+          </Button>
+        </div>
+      </Card>
 
       {loading && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          Loading comparison...
+        <div className="flex flex-col gap-6">
+          <LoadingSkeleton variant="card" label="Loading comparison..." />
+          <LoadingSkeleton variant="table" rows={2} label="Loading batting metrics..." />
         </div>
       )}
 
@@ -120,72 +179,24 @@ function PlayerComparison() {
         />
       )}
 
+      {!loading && !error && !hasSearched && (
+        <EmptyState
+          icon={Users}
+          title="Select two players to compare."
+          description="Search and pick Player 1 and Player 2 above, then click Compare."
+        />
+      )}
+
       {!loading && !error && hasSearched && players.length === 0 && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          No comparison data found.
-        </div>
+        <EmptyState
+          icon={Users}
+          title="No comparison data found."
+        />
       )}
 
       {!loading && !error && players.length > 0 && (
-
-        <table className="w-full">
-
-          <thead>
-
-            <tr className="border-b border-slate-700">
-              <th className="py-3 text-left">Player</th>
-              <th className="text-right">Runs</th>
-              <th className="text-right">Balls</th>
-              <th className="text-right">4s</th>
-              <th className="text-right">6s</th>
-              <th className="text-right">SR</th>
-            </tr>
-
-          </thead>
-
-          <tbody>
-
-            {players.map((player) => (
-
-              <tr
-                key={player.player_id}
-                className="border-b border-slate-700"
-              >
-
-                <td className="py-3">
-                  {formatStat(player.player_name)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(player.runs)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(player.balls_faced)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(player.fours)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(player.sixes)}
-                </td>
-
-                <td className="text-right">
-                  {formatStat(player.strike_rate)}
-                </td>
-
-              </tr>
-
-            ))}
-
-          </tbody>
-
-        </table>
-
+        <PlayerComparisonResults players={players} />
       )}
-
     </div>
   );
 }

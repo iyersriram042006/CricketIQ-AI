@@ -9,7 +9,13 @@ const getTeamValue = (team) => team.team_name;
 const getTeamLabel = (team) => team.team_name;
 const getTeamKey = (team, index) => `${team.team_name ?? "unknown"}-${index}`;
 
-function TeamSearch({ onSelect, label = "Search team", placeholder = "Search team..." }) {
+function TeamSearch({
+  onSelect,
+  onSelectItem = null,
+  externalDisplay = null,
+  label = "Search team",
+  placeholder = "Search team...",
+}) {
   return (
     <SearchCombobox
       label={label}
@@ -20,6 +26,8 @@ function TeamSearch({ onSelect, label = "Search team", placeholder = "Search tea
       getItemLabel={getTeamLabel}
       getItemKey={getTeamKey}
       onSelect={onSelect}
+      onSelectItem={onSelectItem}
+      externalDisplay={externalDisplay}
       emptyText="No teams found."
       resourceLabel="Teams"
     />

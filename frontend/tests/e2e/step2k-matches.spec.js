@@ -57,7 +57,7 @@ test.describe("Step 2K Matches directory and Match Scorecard — themes, wrapper
     );
   });
 
-  test("removes dark wrapper on /matches and /matches/:matchId, preserves data across theme switch, supports keyboard link nav, and keeps wrapper on /analytics", async ({
+  test("removes dark wrapper on /matches and /matches/:matchId, preserves data across theme switch, supports keyboard link nav, and confirms /compare is migrated", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -103,14 +103,14 @@ test.describe("Step 2K Matches directory and Match Scorecard — themes, wrapper
       .toBe(true);
     expect(apiSpy.requests.length).toBe(scorecardReqCount);
 
-    // Unmigrated /analytics retains temporary dark wrapper
-    await page.goto("/analytics");
-    await expect(page.getByText("Top Run Scorers")).toBeVisible();
+    // /compare is now migrated (no temporary dark wrapper)
+    await page.goto("/compare");
+    await expect(page.getByText("Player Comparison")).toBeVisible();
     expect(
       await page.evaluate(() =>
         Boolean(document.querySelector("#main-content")?.firstElementChild?.className?.includes("bg-slate-950")),
       ),
-    ).toBe(true);
+    ).toBe(false);
 
     apiSpy.assertClean();
   });

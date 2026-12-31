@@ -69,14 +69,14 @@ test.describe("Step 2H Players directory redesign — themes, wrapper removal, a
     });
     expect(profileHasDarkWrapper).toBe(false);
 
-    // Unmigrated route retains temporary dark wrapper
-    await page.goto("/analytics");
-    await expect(page.getByText("Top Run Scorers")).toBeVisible();
+    // Comparison route is now migrated (no temporary dark wrapper)
+    await page.goto("/compare");
+    await expect(page.getByText("Player Comparison")).toBeVisible();
     const matchesHasDarkWrapper = await page.evaluate(() => {
       const inner = document.querySelector("#main-content")?.firstElementChild;
       return Boolean(inner?.className?.includes("bg-slate-950"));
     });
-    expect(matchesHasDarkWrapper).toBe(true);
+    expect(matchesHasDarkWrapper).toBe(false);
 
     apiSpy.assertClean();
   });
