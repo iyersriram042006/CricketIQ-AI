@@ -82,9 +82,9 @@ test.describe("Step 2G Dashboard redesign — themes, chart SVG tokens, and 12-c
       .toBe("rgb(96, 165, 250)");
     expect(apiSpy.requests.length).toBe(requestCountBeforeSwitch);
 
-    // Unmigrated route (/teams) retains temporary bg-slate-950 wrapper
-    await page.goto("/teams");
-    await expect(page.getByText("Total Teams: 5")).toBeVisible();
+    // Unmigrated route (/analytics) retains temporary bg-slate-950 wrapper
+    await page.goto("/analytics");
+    await expect(page.getByText("Top Run Scorers")).toBeVisible();
     const unmigratedWrapperHasDarkFallback = await page.evaluate(() => {
       const inner = document.querySelector("#main-content")?.firstElementChild;
       return Boolean(inner?.className?.includes("bg-slate-950"));

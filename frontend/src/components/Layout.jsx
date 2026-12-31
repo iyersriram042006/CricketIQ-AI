@@ -11,7 +11,13 @@ function Layout({ children }) {
     pathname === "/" ||
     pathname === "/players" ||
     pathname === "/players/" ||
-    /^\/players\/[^/]+\/?$/.test(pathname);
+    /^\/players\/[^/]+\/?$/.test(pathname) ||
+    pathname === "/teams" ||
+    pathname === "/teams/" ||
+    /^\/teams\/[^/]+\/?$/.test(pathname) ||
+    pathname === "/matches" ||
+    pathname === "/matches/" ||
+    /^\/matches\/[^/]+\/?$/.test(pathname);
 
   const handleOpenDrawer = useCallback(() => setDrawerOpen(true), []);
   const handleCloseDrawer = useCallback(() => setDrawerOpen(false), []);

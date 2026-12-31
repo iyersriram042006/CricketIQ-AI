@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import { CalendarDays } from "lucide-react";
 
 import api, { parseTotalCount } from "../services/api";
+import ErrorBanner from "../components/ErrorBanner";
 import Pagination from "../components/Pagination";
-import { MISSING_VALUE, formatNumber, isObjectArray } from "../utils/errors";
+import SearchBar from "../components/SearchBar";
+import MatchCardGrid from "../components/matches/MatchCardGrid";
+import { Button, Card, EmptyState, PageHeader } from "../components/ui";
+import {
+  MISSING_VALUE,
+  formatNumber,
+  getApiErrorMessage,
+  isCanceledError,
+  isObjectArray,
+} from "../utils/errors";
 
 const MAX_SEARCH_LENGTH = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -19,8 +28,6 @@ function Matches() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-
-  const navigate = useNavigate();
 
   useEffect(() => {
     if (search === debouncedSearch) {
@@ -70,7 +77,7 @@ function Matches() {
           !res.data.every(
             (match) =>
               match.match_id !== null &&
-              match.match_id !== undefined
+              match.match_id !== undefined,
           )
         ) {
           setMatches([]);
@@ -91,12 +98,12 @@ function Matches() {
         setTotal(totalCount);
       })
       .catch((err) => {
-        if (!active || axios.isCancel(err) || err?.code === "ERR_CANCELED") {
+        if (!active || isCanceledError(err)) {
           return;
         }
         setMatches([]);
         setTotal(null);
-        setError("Failed to load matches. Please try again.");
+        setError(getApiErrorMessage(err, "Matches"));
       })
       .finally(() => {
         if (active) {
@@ -115,83 +122,96 @@ function Matches() {
     setPage(1);
   };
 
+  const hasSearch = search.trim().length > 0;
+
   return (
-    <div className="text-white">
+    <div className="flex min-w-0 flex-col gap-6">
+      <Card as="section" padding="lg">
+        <PageHeader
+          eyebrow="Historical Match Archive"
+          title="Matches"
+          description="Browse recorded IPL fixtures by team, venue, or season. Select any match card to open its full scorecard."
+          actions={
+            <div className="rounded-lg border border-border-subtle bg-surface-low px-4 py-3 sm:text-right">
+              <p className="font-mono text-sm font-semibold tabular-nums text-on-surface sm:text-base">
+                Total Matches: {total !== null ? formatNumber(total) : MISSING_VALUE}
+              </p>
+            </div>
+          }
+        />
+      </Card>
 
-      <h1 className="mb-8 text-5xl font-bold">
-        Matches
-      </h1>
-
-      <input
-        type="text"
-        placeholder="Search by team, venue or season..."
-        value={search}
-        maxLength={MAX_SEARCH_LENGTH}
-        onChange={(e) => setSearch(e.target.value)}
-        className="mb-8 w-full rounded-xl bg-slate-800 p-4 text-white outline-none"
-      />
-
-      <p className="mb-6 text-slate-400">
-        Total Matches: {total !== null ? formatNumber(total) : MISSING_VALUE}
-      </p>
+      <Card padding="sm">
+        <SearchBar
+          value={search}
+          maxLength={MAX_SEARCH_LENGTH}
+          onChange={(e) => setSearch(e.target.value)}
+          onClear={() => setSearch("")}
+          placeholder="Search by team, venue or season..."
+          ariaLabel="Search by team, venue or season"
+        />
+      </Card>
 
       {loading && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          Loading matches...
+        <div
+          role="status"
+          aria-busy="true"
+          aria-live="polite"
+          className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+        >
+          <span className="sr-only">Loading matches...</span>
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              aria-hidden="true"
+              className="flex flex-col gap-4 rounded-lg border border-border-subtle bg-surface-low p-5"
+            >
+              <div className="flex items-center gap-2">
+                <div className="h-4 w-24 animate-pulse rounded bg-surface-container" />
+                <div className="h-5 w-20 animate-pulse rounded-full bg-surface-container" />
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 shrink-0 animate-pulse rounded-md bg-surface-container" />
+                <div className="h-8 w-8 shrink-0 animate-pulse rounded-md bg-surface-container" />
+                <div className="h-5 w-2/3 animate-pulse rounded bg-surface-container" />
+              </div>
+              <div className="space-y-2 border-t border-border-subtle pt-3">
+                <div className="h-4 w-3/4 animate-pulse rounded bg-surface-container" />
+                <div className="h-4 w-1/2 animate-pulse rounded bg-surface-container" />
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
       {!loading && error && (
-        <div className="rounded-xl border border-red-700 bg-red-950/60 p-6 text-red-200">
-          <p className="mb-4">{error}</p>
-          <button
-            type="button"
-            onClick={() => setReloadKey((prev) => prev + 1)}
-            className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
-          >
-            Retry
-          </button>
-        </div>
+        <ErrorBanner
+          message={error}
+          onRetry={() => setReloadKey((prev) => prev + 1)}
+        />
       )}
 
       {!loading && !error && matches.length === 0 && (
-        <div className="rounded-xl border border-slate-700 bg-slate-800 p-6 text-slate-300">
-          No matches found.
-        </div>
+        <EmptyState
+          icon={CalendarDays}
+          title="No matches found."
+          description={
+            hasSearch
+              ? "Try a different team, venue, or season, or clear the search filter."
+              : "No matches are currently available."
+          }
+          action={
+            hasSearch ? (
+              <Button variant="secondary" size="md" onClick={() => setSearch("")}>
+                Clear search
+              </Button>
+            ) : null
+          }
+        />
       )}
 
       {!loading && !error && matches.length > 0 && (
-        <div className="space-y-4">
-
-          {matches.map((match) => (
-
-            <div
-              key={match.match_id}
-              onClick={() => navigate(`/matches/${match.match_id}`)}
-              className="cursor-pointer rounded-xl bg-slate-800 p-6 transition hover:bg-slate-700"
-            >
-
-              <h2 className="text-2xl font-bold">
-                {match.team_1} vs {match.team_2}
-              </h2>
-
-              <p className="mt-2 text-slate-300">
-                <strong>Season:</strong> {match.season ?? "–"}
-              </p>
-
-              <p className="text-slate-300">
-                <strong>Venue:</strong> {match.venue ?? "–"}
-              </p>
-
-              <p className="text-slate-300">
-                <strong>Winner:</strong> {match.match_winner ?? "–"}
-              </p>
-
-            </div>
-
-          ))}
-
-        </div>
+        <MatchCardGrid matches={matches} />
       )}
 
       {!error && total !== null && (
@@ -206,7 +226,6 @@ function Matches() {
           disabled={loading}
         />
       )}
-
     </div>
   );
 }

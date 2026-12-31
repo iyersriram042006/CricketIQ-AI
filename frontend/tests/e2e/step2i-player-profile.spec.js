@@ -74,13 +74,13 @@ test.describe("Step 2I Player Profile redesign — themes, chart SVG stroke, wra
     expect(apiSpy.requests.length).toBe(reqCountBefore);
 
     // Unmigrated route retains temporary dark wrapper
-    await page.goto("/teams");
-    await expect(page.getByText("Total Teams: 5")).toBeVisible();
-    const teamsHasDarkWrapper = await page.evaluate(() => {
+    await page.goto("/analytics");
+    await expect(page.getByText("Top Run Scorers")).toBeVisible();
+    const matchesHasDarkWrapper = await page.evaluate(() => {
       const inner = document.querySelector("#main-content")?.firstElementChild;
       return Boolean(inner?.className?.includes("bg-slate-950"));
     });
-    expect(teamsHasDarkWrapper).toBe(true);
+    expect(matchesHasDarkWrapper).toBe(true);
 
     apiSpy.assertClean();
   });

@@ -20,7 +20,7 @@ const ROUTES = [
   {
     name: "team-profile",
     path: `/teams/${encodeURIComponent("Royal Challengers Bengaluru")}`,
-    marker: "138",
+    marker: "51.24%",
   },
   { name: "matches", path: "/matches", marker: "Total Matches: 60" },
   { name: "match-scorecard", path: "/matches/1082625", marker: "Mumbai Indians (Super Over)" },

@@ -30,7 +30,7 @@ const ALL_ROUTES = [
     name: "team-profile",
     path: `/teams/${encodeURIComponent("Royal Challengers Bengaluru")}`,
     heading: "Team Profile",
-    marker: "138",
+    marker: "51.24%",
   },
   {
     name: "matches",

@@ -169,8 +169,11 @@ describe("Matches page", () => {
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("Failed to load matches. Please try again."),
+      await screen.findByText(
+        "Connection error. Please check your network and try again.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No matches found.")).toBeInTheDocument();
@@ -186,9 +189,119 @@ describe("Matches page", () => {
     expect(capturedSignal.aborted).toBe(true);
   });
 
-  it.todo("known defect: search input sets outline-none with no replacement focus ring");
-  it.todo("known defect: match cards use <div onClick> instead of keyboard-accessible <Link>");
-  it.todo("known defect: uses generic error string and inline banner instead of getApiErrorMessage and ErrorBanner");
+  it("renders accessible search input without outline-none and clears query cleanly", async () => {
+    vi.useFakeTimers();
+    const getSpy = vi.spyOn(api, "get").mockResolvedValue(okMatches());
+
+    renderWithRouter(<Matches />, { route: "/matches" });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const input = screen.getByRole("textbox", {
+      name: "Search by team, venue or season",
+    });
+    expect(input.className).not.toContain("outline-none");
+    expect(input.className).toContain("focus:border-focus-ring");
+
+    fireEvent.change(input, { target: { value: "Kolkata" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(getSpy).toHaveBeenLastCalledWith(
+      "/matches",
+      expect.objectContaining({
+        params: { skip: 0, limit: 50, q: "Kolkata" },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(input).toHaveValue("");
+    expect(getSpy.mock.calls.at(-1)[1].params.q).toBeUndefined();
+    expect(getSpy.mock.calls.at(-1)[1].params.skip).toBe(0);
+  });
+
+  it("renders semantic match-card links with supported API fields and no inferred outcomes", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(okMatches());
+
+    renderWithRouter(<Matches />, { route: "/matches" });
+    const list = await screen.findByRole("list", { name: "Matches directory" });
+    expect(list).toBeInTheDocument();
+
+    const firstLink = screen.getByRole("link", {
+      name: /Royal Challengers Bangalore vs Kolkata Knight Riders/,
+    });
+    expect(firstLink).toHaveAttribute("href", "/matches/335982");
+    expect(firstLink).toHaveTextContent("Match #335982");
+    expect(firstLink).toHaveTextContent("Season 2007/08");
+    expect(firstLink).toHaveTextContent("M Chinnaswamy Stadium");
+    expect(firstLink).toHaveTextContent("Bangalore");
+    expect(firstLink).toHaveTextContent("Royal Challengers Bangalore (field)");
+
+    const secondLink = screen.getByRole("link", {
+      name: /Royal Challengers Bangalore vs Delhi Daredevils/,
+    });
+    expect(secondLink).toHaveAttribute("href", "/matches/829813");
+    expect(secondLink).not.toHaveTextContent(/Tie|No Result|Super Over/i);
+  });
+
+  it("uses getApiErrorMessage with shared ErrorBanner for 422, 500, and 503 responses and preserves retry params", async () => {
+    const user = userEvent.setup();
+    const err422 = Object.assign(new Error("422"), {
+      isAxiosError: true,
+      response: { status: 422, data: { detail: "Invalid query" } },
+    });
+    const err503 = Object.assign(new Error("503"), {
+      isAxiosError: true,
+      response: { status: 503, data: { detail: "DB down" } },
+    });
+    const err500 = Object.assign(new Error("500"), {
+      isAxiosError: true,
+      response: { status: 500, data: { detail: "Boom" } },
+    });
+
+    const getSpy = vi
+      .spyOn(api, "get")
+      .mockResolvedValueOnce(okMatches(MATCHES_LIST_FIXTURE, "120"))
+      .mockRejectedValueOnce(err422)
+      .mockRejectedValueOnce(err503)
+      .mockRejectedValueOnce(err500)
+      .mockResolvedValueOnce(okMatches(MATCHES_LIST_FIXTURE, "120"));
+
+    renderWithRouter(<Matches />, { route: "/matches" });
+    await screen.findByText("Total Matches: 120");
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(
+      await screen.findByText(
+        "Invalid request. Please check your input and try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByText(
+        "Service temporarily unavailable. Please try again shortly.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByText("Unable to load data. Please try again."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Showing 51-52 of 120 matches")).toBeInTheDocument();
+    expect(getSpy).toHaveBeenLastCalledWith(
+      "/matches",
+      expect.objectContaining({ params: { skip: 50, limit: 50 } }),
+    );
+  });
+
   it("uses standardized en-dash '–' for unknown total", async () => {
     vi.spyOn(api, "get").mockRejectedValueOnce(createNetworkError());
     renderWithRouter(<Matches />, { route: "/matches" });

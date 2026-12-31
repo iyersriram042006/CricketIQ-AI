@@ -48,7 +48,7 @@ describe("Teams page", () => {
     expect(screen.getByText("Total Teams: 1")).toBeInTheDocument();
     expect(screen.queryByText("Delhi Capitals")).not.toBeInTheDocument();
 
-    await user.click(screen.getByText("Royal Challengers Bengaluru"));
+    await user.click(screen.getByRole("link", { name: /Royal Challengers Bengaluru/ }));
     expect(
       await screen.findByText(
         "Navigated: /teams/Royal%20Challengers%20Bengaluru",
@@ -88,5 +88,24 @@ describe("Teams page", () => {
     expect(TEAM_LOGOS["Pune Warriors"]).toBeTruthy();
     expect(getTeamLogo("Pune Warriors")).toBe(TEAM_LOGOS["Pune Warriors India"]);
   });
-  it.todo("known defect: TeamTable rows use <tr onClick> instead of keyboard-accessible <Link>");
+
+  it("renders accessible franchise-card links with URL-encoded paths and no clickable table rows", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({
+      data: [
+        ...TEAMS_LIST_FIXTURE,
+        { team_id: 99, team_name: "Unknown XI" },
+      ],
+    });
+
+    renderWithRouter(<Teams />, { route: "/teams" });
+    expect(await screen.findByRole("list", { name: "Teams directory" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Royal Challengers Bengaluru/ }),
+    ).toHaveAttribute("href", "/teams/Royal%20Challengers%20Bengaluru");
+    expect(
+      screen.getByRole("link", { name: /Pune Warriors/ }),
+    ).toHaveAttribute("href", "/teams/Pune%20Warriors");
+    expect(screen.getByRole("img", { name: "Unknown XI" })).toHaveTextContent("UX");
+  });
 });

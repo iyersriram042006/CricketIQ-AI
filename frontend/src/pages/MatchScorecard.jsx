@@ -1,19 +1,37 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
 
 import api from "../services/api";
 import ErrorBanner from "../components/ErrorBanner";
+import InningsScorecardCard from "../components/match-scorecard/InningsScorecardCard";
+import InningsSummaryStrip from "../components/match-scorecard/InningsSummaryStrip";
+import MatchScorecardHeader from "../components/match-scorecard/MatchScorecardHeader";
+import { EmptyState, LoadingSkeleton } from "../components/ui";
 import {
-  formatStat,
   getApiErrorMessage,
-  getPlayerRowKey,
   isCanceledError,
   isObjectArray,
   isPlainObject,
 } from "../utils/errors";
 
+function BackToMatchesLink() {
+  return (
+    <div>
+      <Link
+        to="/matches"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-low sm:min-h-9"
+      >
+        <ArrowLeft size={14} aria-hidden="true" />
+        <span>Back to Matches</span>
+      </Link>
+    </div>
+  );
+}
+
 function MatchScorecard() {
   const { matchId } = useParams();
+  const encodedMatchId = encodeURIComponent(String(matchId ?? ""));
 
   const [scorecard, setScorecard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +47,7 @@ function MatchScorecard() {
     setError(null);
 
     api
-      .get(`/matches/${matchId}/scorecard`, { signal: controller.signal })
+      .get(`/matches/${encodedMatchId}/scorecard`, { signal: controller.signal })
       .then((res) => {
         if (!active) return;
         if (
@@ -56,20 +74,22 @@ function MatchScorecard() {
       active = false;
       controller.abort();
     };
-  }, [matchId, reloadKey]);
+  }, [encodedMatchId, reloadKey]);
 
   if (loading) {
     return (
-      <div className="text-2xl text-white">
-        Loading...
+      <div className="flex min-w-0 flex-col gap-6">
+        <LoadingSkeleton variant="card" label="Loading match scorecard..." />
+        <LoadingSkeleton variant="table" rows={5} label="Loading innings details..." />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="text-white">
-        <h1 className="mb-8 text-5xl font-bold">
+      <div className="flex min-w-0 flex-col gap-6">
+        <BackToMatchesLink />
+        <h1 className="font-display text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
           Match Scorecard
         </h1>
         <ErrorBanner
@@ -82,165 +102,55 @@ function MatchScorecard() {
 
   if (!scorecard) {
     return (
-      <div className="text-2xl text-white">
-        Match not found.
+      <div className="flex min-w-0 flex-col gap-6">
+        <BackToMatchesLink />
+        <h1 className="font-display text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
+          Match Scorecard
+        </h1>
+        <EmptyState
+          title="Match not found."
+          action={
+            <Link
+              to="/matches"
+              className="inline-flex min-h-11 items-center rounded-control bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-container"
+            >
+              Back to Matches
+            </Link>
+          }
+        />
       </div>
     );
   }
 
+  const hasSuperOver = scorecard.innings.some((inning) => inning.super_over === true);
+
   return (
-    <div className="text-white">
+    <div className="flex min-w-0 flex-col gap-6 sm:gap-8">
+      <MatchScorecardHeader match={scorecard.match} hasSuperOver={hasSuperOver} />
 
-      <h1 className="mb-8 text-5xl font-bold">
-        Match Scorecard
-      </h1>
-
-      <div className="mb-10 rounded-xl bg-slate-800 p-6">
-
-        <h2 className="text-3xl font-bold">
-          {formatStat(scorecard.match.team_1)} vs {formatStat(scorecard.match.team_2)}
-        </h2>
-
-        <p className="mt-2">
-          <strong>Winner:</strong> {formatStat(scorecard.match.match_winner)}
-        </p>
-
-        <p>
-          <strong>Venue:</strong> {formatStat(scorecard.match.venue)}
-        </p>
-
-        <p>
-          <strong>Season:</strong> {formatStat(scorecard.match.season)}
-        </p>
-
-      </div>
+      <InningsSummaryStrip innings={scorecard.innings} />
 
       {scorecard.innings.length === 0 && (
-        <div className="rounded-xl bg-slate-800 p-6 text-slate-300">
-          No innings data available for this match.
-        </div>
+        <EmptyState title="No innings data available for this match." />
       )}
 
       {scorecard.innings.map((inning) => {
         const inningBatting = scorecard.batting.filter(
-          (player) => player.innings_number === inning.innings_number
+          (player) => player.innings_number === inning.innings_number,
         );
         const inningWickets = scorecard.wickets.filter(
-          (wicket) => wicket.innings_number === inning.innings_number
+          (wicket) => wicket.innings_number === inning.innings_number,
         );
 
         return (
-          <div
+          <InningsScorecardCard
             key={inning.innings_number}
-            className="mb-10 rounded-xl bg-slate-800 p-6"
-          >
-
-            <h2 className="text-3xl font-bold">
-              {formatStat(inning.batting_team)}{inning.super_over && " (Super Over)"}
-            </h2>
-
-            <p className="mb-6 mt-2 text-xl text-slate-300">
-              {formatStat(inning.runs)}/{formatStat(inning.wickets)} ({formatStat(inning.overs)} overs)
-            </p>
-
-            <h3 className="mb-4 text-2xl font-semibold">
-              Batting
-            </h3>
-
-            {inningBatting.length === 0 ? (
-              <p className="mb-8 text-slate-300">
-                No batting records available.
-              </p>
-            ) : (
-              <table className="mb-8 w-full">
-
-                <thead>
-
-                  <tr className="border-b border-slate-700">
-                    <th className="py-3 text-left">Batter</th>
-                    <th>Runs</th>
-                    <th>Balls</th>
-                  </tr>
-
-                </thead>
-
-                <tbody>
-
-                  {inningBatting.map((player, index) => (
-
-                    <tr
-                      key={`${inning.innings_number}-${getPlayerRowKey(player.player_id, player.batter, index)}`}
-                      className="border-b border-slate-700"
-                    >
-                      <td className="py-3">
-                        {formatStat(player.batter)}
-                      </td>
-
-                      <td>{formatStat(player.runs)}</td>
-
-                      <td>{formatStat(player.balls)}</td>
-                    </tr>
-
-                  ))}
-
-                </tbody>
-
-              </table>
-            )}
-
-            <h3 className="mb-4 text-2xl font-semibold">
-              Wickets
-            </h3>
-
-            {inningWickets.length === 0 ? (
-              <p className="text-slate-300">
-                No wickets fell.
-              </p>
-            ) : (
-              <table className="w-full">
-
-                <thead>
-
-                  <tr className="border-b border-slate-700">
-                    <th className="py-3 text-left">
-                      Batter Out
-                    </th>
-
-                    <th>Bowler</th>
-
-                    <th>Dismissal</th>
-                  </tr>
-
-                </thead>
-
-                <tbody>
-
-                  {inningWickets.map((wicket, index) => (
-
-                    <tr
-                      key={`${inning.innings_number}-${index}`}
-                      className="border-b border-slate-700"
-                    >
-                      <td className="py-3">
-                        {formatStat(wicket.batter_out)}
-                      </td>
-
-                      <td>{formatStat(wicket.bowler)}</td>
-
-                      <td>{formatStat(wicket.kind_of_wicket)}</td>
-                    </tr>
-
-                  ))}
-
-                </tbody>
-
-              </table>
-            )}
-
-          </div>
+            inning={inning}
+            batting={inningBatting}
+            wickets={inningWickets}
+          />
         );
       })}
-
     </div>
   );
 }

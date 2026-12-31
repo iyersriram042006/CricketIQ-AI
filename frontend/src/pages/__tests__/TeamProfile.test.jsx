@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import api from "../../services/api";
@@ -45,18 +45,23 @@ function renderTeam(name = "Royal Challengers Bengaluru") {
 }
 
 describe("TeamProfile page", () => {
-  it("fetches canonical encoded endpoints and renders stats, losses calculation, form, and leaders", async () => {
+  it("fetches canonical encoded endpoints and renders API stats (incl. no_results, no inferred losses), form, and leaders", async () => {
     const { counts } = mockTeamEndpoints();
 
     renderTeam();
 
     expect(
-      await screen.findByText("Royal Challengers Bengaluru"),
+      await screen.findByRole("heading", { level: 2, name: "Royal Challengers Bengaluru" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Teams" })).toHaveAttribute("href", "/teams");
+
+    // Exact API overview stats (no inferred Losses = 138 card)
     expect(screen.getByText("286")).toBeInTheDocument();
     expect(screen.getByText("145")).toBeInTheDocument();
-    // 286 - 145 - 3 = 138 losses
-    expect(screen.getByText("138")).toBeInTheDocument();
+    expect(screen.getByText("No Results")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.queryByText("Losses")).not.toBeInTheDocument();
+    expect(screen.queryByText("138")).not.toBeInTheDocument();
     expect(screen.getByText("51.24%")).toBeInTheDocument();
     expect(screen.getByText("263")).toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
@@ -64,8 +69,12 @@ describe("TeamProfile page", () => {
     expect(await screen.findByText("W")).toBeInTheDocument();
     expect(screen.getByText("NR")).toBeInTheDocument();
     expect(screen.getByText("L")).toBeInTheDocument();
-    expect(await screen.findByText("V Kohli")).toBeInTheDocument();
-    expect(await screen.findByText("YS Chahal")).toBeInTheDocument();
+
+    const batterLink = await screen.findByRole("link", { name: "V Kohli" });
+    expect(batterLink).toHaveAttribute("href", "/players/ba607b88");
+    const bowlerLink = await screen.findByRole("link", { name: "YS Chahal" });
+    expect(bowlerLink).toHaveAttribute("href", "/players/bw000001");
+    expect(screen.getByText("9,336")).toBeInTheDocument();
 
     expect(Object.keys(counts).sort()).toEqual([
       `/teams/${ENCODED_TEAM}`,
@@ -106,7 +115,7 @@ describe("TeamProfile page", () => {
 
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("Royal Challengers Bengaluru"),
+      await screen.findByRole("heading", { level: 2, name: "Royal Challengers Bengaluru" }),
     ).toBeInTheDocument();
     expect(screen.getAllByText("0").length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByText("–").length).toBeGreaterThanOrEqual(3);
@@ -140,7 +149,7 @@ describe("TeamProfile page", () => {
 
       const { unmount } = renderTeam();
       expect(
-        await screen.findByText("Royal Challengers Bengaluru"),
+        await screen.findByRole("heading", { level: 2, name: "Royal Challengers Bengaluru" }),
       ).toBeInTheDocument();
       expect(
         await screen.findByText("Unable to load data. Please try again."),
@@ -156,8 +165,95 @@ describe("TeamProfile page", () => {
     }
   });
 
-  it.todo("known defect: renders raw <img> without monogram fallback for unmapped teams");
-  it.todo("known defect: no_results is not shown as a stat card alongside Matches, Wins, and Losses");
-  it.todo("known defect: Recent Form pills omit accessible season and opponent labels");
-  it.todo("known defect: top batters and bowlers tables lack overflow-x-auto wrappers");
+  it("renders TeamBadge monogram fallback for unmapped teams and image load failures", async () => {
+    const unknownEncoded = encodeURIComponent("Unknown XI");
+    mockTeamEndpoints({
+      [`/teams/${unknownEncoded}`]: () =>
+        Promise.resolve({ data: { ...TEAM_PROFILE_FIXTURE, team_name: "Unknown XI" } }),
+      [`/teams/${unknownEncoded}/stats`]: () => Promise.resolve({ data: [] }),
+      [`/teams/${unknownEncoded}/bowlers`]: () => Promise.resolve({ data: [] }),
+      [`/teams/${unknownEncoded}/recent-form`]: () => Promise.resolve({ data: [] }),
+    });
+
+    const { unmount } = renderTeam("Unknown XI");
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Unknown XI" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Unknown XI" })).toHaveTextContent("UX");
+    unmount();
+
+    // Known logo failure falls back gracefully
+    mockTeamEndpoints();
+    renderTeam();
+    await screen.findByRole("heading", { level: 2, name: "Royal Challengers Bengaluru" });
+    const logo = screen.getByRole("img", { name: "Royal Challengers Bengaluru" });
+    fireEvent.error(logo);
+    expect(screen.getByRole("img", { name: "Royal Challengers Bengaluru" })).toHaveTextContent(
+      "RCB",
+    );
+  });
+
+  it("displays explicit no_results card and provides accessible Recent Form labels", async () => {
+    mockTeamEndpoints({
+      [`/teams/${ENCODED_TEAM}/recent-form`]: () =>
+        Promise.resolve({
+          data: [
+            ...TEAM_RECENT_FORM_FIXTURE,
+            { season: "2025", opponent: "Unknown XI", result: "TIE" },
+          ],
+        }),
+    });
+
+    renderTeam();
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Royal Challengers Bengaluru" }),
+    ).toBeInTheDocument();
+    const noResultsCard = screen.getByText("No Results").parentElement;
+    expect(within(noResultsCard).getByText("3")).toBeInTheDocument();
+
+    const formList = await screen.findByRole("list", { name: "Recent form" });
+    expect(
+      within(formList).getByRole("listitem", {
+        name: "Win vs Mumbai Indians, season 2026",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(formList).getByRole("listitem", {
+        name: "No Result vs Kolkata Knight Riders, season 2026",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(formList).getByRole("listitem", {
+        name: "Loss vs Chennai Super Kings, season 2026",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(formList).getByRole("listitem", {
+        name: "Unknown result vs Unknown XI, season 2025",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("wraps top batters and bowlers tables in ResponsiveTable and aborts all 4 requests on unmount", async () => {
+    mockTeamEndpoints();
+    const { unmount } = renderTeam();
+
+    expect(
+      await screen.findByRole("region", { name: "Top run scorers table" }),
+    ).toHaveClass("overflow-x-auto");
+    expect(
+      await screen.findByRole("region", { name: "Top wicket takers table" }),
+    ).toHaveClass("overflow-x-auto");
+    unmount();
+
+    const signals = [];
+    vi.spyOn(api, "get").mockImplementation((_url, config) => {
+      signals.push(config.signal);
+      return new Promise(() => {});
+    });
+    const { unmount: u2 } = renderTeam();
+    expect(signals).toHaveLength(4);
+    u2();
+    expect(signals.every((s) => s.aborted)).toBe(true);
+  });
 });
