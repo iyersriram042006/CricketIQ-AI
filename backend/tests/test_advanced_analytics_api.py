@@ -314,6 +314,95 @@ def test_phases_full20_expanded_pp_and_exclusions(client, synthetic_advanced):
     assert sum(p["wickets"] for p in wp["phases"]) == 1
 
 
+def test_optimized_identity_aliases_phase_ordinal_and_matchup_pagination(database, client):
+    """A shared display name in another match cannot leak into a canonical player."""
+    conn = psycopg2.connect(database)
+    conn.autocommit = True
+    mids = [996001, 996002, 996003]
+    ids = ['g3_bat', 'g3_other', 'g3_shared', 'g3_bowl', 'g3_alt']
+
+    def cleanup():
+        with conn.cursor() as cur:
+            cur.execute('DELETE FROM wickets WHERE match_id = ANY(%s)', (mids,))
+            cur.execute('DELETE FROM deliveries WHERE match_id = ANY(%s)', (mids,))
+            cur.execute('DELETE FROM match_innings WHERE match_id = ANY(%s)', (mids,))
+            cur.execute('DELETE FROM match_squads WHERE match_id = ANY(%s)', (mids,))
+            cur.execute('DELETE FROM matches WHERE match_id = ANY(%s)', (mids,))
+            cur.execute('DELETE FROM players WHERE player_id = ANY(%s)', (ids,))
+
+    cleanup()
+    try:
+        with conn.cursor() as cur:
+            cur.executemany('INSERT INTO players (player_id, player_name) VALUES (%s,%s)', [
+                ('g3_bat', 'Canonical Batter'), ('g3_other', 'Other Batter'),
+                ('g3_shared', 'Second Shared'), ('g3_bowl', 'Canonical Bowler'),
+                ('g3_alt', 'Alternate Bowler'),
+            ])
+            cur.executemany(
+                "INSERT INTO matches (match_id,team_1,team_2,season,scheduled_overs,outcome_type) "
+                "VALUES (%s,'Reds','Blues',%s,20,'winner')",
+                [(996001, '2024'), (996002, '2024'), (996003, '2025')],
+            )
+            cur.executemany(
+                "INSERT INTO match_innings (match_id,innings_number,batting_team,is_super_over,"
+                "completed_legal_balls,wickets_fallen,is_all_out,has_miscounted_overs,"
+                "miscounted_over_numbers,pp_type,pp_from_raw_token,pp_to_raw_token,"
+                "pp_from_over_num,pp_from_ball_seq,pp_to_over_num,pp_to_ball_seq,"
+                "pp_to_resolution,phase_eligibility) VALUES "
+                "(%s,1,'Reds',FALSE,120,0,FALSE,FALSE,'{}','mandatory','0.1','5.1',"
+                "0,1,5,1,'exact_token','full_20')",
+                [(mid,) for mid in mids],
+            )
+            cur.executemany(
+                'INSERT INTO match_squads (match_id,team_name,player_id,player_name) VALUES (%s,%s,%s,%s)', [
+                    (996001, 'Reds', 'g3_bat', 'Shared'),
+                    (996001, 'Reds', 'g3_other', 'Other Batter'),
+                    (996001, 'Blues', 'g3_bowl', 'Old Bowler'),
+                    (996002, 'Reds', 'g3_bat', 'New Batter'),
+                    (996002, 'Blues', 'g3_bowl', 'New Bowler'),
+                    (996002, 'Blues', 'g3_alt', 'Alternate Bowler'),
+                    (996003, 'Reds', 'g3_shared', 'Shared'),
+                    (996003, 'Blues', 'g3_alt', 'Old Bowler'),
+                ],
+            )
+            cur.executemany(
+                'INSERT INTO deliveries (match_id,innings_number,batting_team,over_number,ball_number,delivery_seq,'
+                'batter,non_striker,bowler,batter_runs,extras_runs,total_runs,wides,noballs,byes,legbyes,penalty,non_boundary) '
+                'VALUES (%s,1,\'Reds\',%s,%s,%s,%s,%s,%s,%s,0,%s,0,0,0,0,0,FALSE)', [
+                    (996001, 5, 1, 1, 'Other Batter', 'Shared', 'Old Bowler', 1, 1),
+                    (996001, 5, 2, 2, 'Shared', 'Other Batter', 'Old Bowler', 2, 2),
+                    (996002, 10, 1, 1, 'New Batter', 'New Batter', 'New Bowler', 4, 4),
+                    (996002, 18, 1, 2, 'New Batter', 'New Batter', 'Alternate Bowler', 1, 1),
+                    (996003, 18, 1, 1, 'Shared', 'Shared', 'Old Bowler', 6, 6),
+                ],
+            )
+
+        bp = client.get('/players/g3_bat/batting/phases').json()['phases']
+        assert [(r['phase'], r['runs']) for r in bp] == [('middle', 6), ('death', 1)]
+        assert client.get('/players/g3_shared/batting/phases').json()['phases'][0]['runs'] == 6
+        wb = client.get('/players/g3_bowl/bowling/phases').json()['phases']
+        assert [(r['phase'], r['runs_conceded']) for r in wb] == [('powerplay', 1), ('middle', 6)]
+        assert client.get('/players/g3_alt/bowling/phases').json()['phases'][0]['runs_conceded'] == 7
+
+        base = '/players/g3_bat/batting/matchups'
+        first = client.get(base, params={'limit': 1, 'sort': 'runs'})
+        second = client.get(base, params={'limit': 1, 'skip': 1, 'sort': 'runs'})
+        empty = client.get(base, params={'limit': 1, 'skip': 2, 'sort': 'runs'})
+        assert [r.headers['X-Total-Count'] for r in (first, second, empty)] == ['2', '2', '2']
+        assert [first.json()[0]['opponent_id'], second.json()[0]['opponent_id']] == ['g3_bowl', 'g3_alt']
+        assert empty.json() == []
+        assert client.get(base, params={'season': '2025'}).headers['X-Total-Count'] == '0'
+        assert client.get(base, params={'opponent_id': 'g3_bowl', 'min_balls': 3}).headers['X-Total-Count'] == '0'
+        assert client.get(base, params={'opponent_id': 'g3_alt'}).json()[0]['runs'] == 1
+        assert client.get(base, params={'limit': 200}).headers['X-Total-Count'] == '2'
+        bowl = client.get('/players/g3_bowl/bowling/matchups')
+        assert bowl.headers['X-Total-Count'] == '2'
+        assert {r['opponent_id'] for r in bowl.json()} == {'g3_bat', 'g3_other'}
+    finally:
+        cleanup()
+        conn.close()
+
+
 def test_form_rolling_windows_and_consistency_distributions(client, synthetic_advanced):
     bform = client.get("/players/af_bat/batting/form", params={"limit": 12}).json()
     assert len(bform) == 12

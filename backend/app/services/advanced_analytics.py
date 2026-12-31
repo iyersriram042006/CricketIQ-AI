@@ -33,6 +33,39 @@ _SAMPLE_TIER_SQL = """
 """
 
 
+def _phase_case_sql(d_alias: str, pi_alias: str) -> str:
+    """Exact full_20 phase classification using persisted delivery_seq and pp metadata.
+
+    Only computes the raw intra-over delivery ordinal (across ALL batters, never a
+    player-filtered subset) on the boundary over (over_number = pp_to_over_num).
+    """
+    return f"""
+        CASE
+            WHEN {d_alias}.over_number < {pi_alias}.pp_to_over_num THEN 'powerplay'
+            WHEN {d_alias}.over_number >= {_DEATH_START_OVER} THEN 'death'
+            WHEN {d_alias}.over_number > {pi_alias}.pp_to_over_num THEN 'middle'
+            WHEN (
+                SELECT COUNT(*)
+                FROM deliveries d_pp
+                WHERE d_pp.match_id = {d_alias}.match_id
+                  AND d_pp.innings_number = {d_alias}.innings_number
+                  AND d_pp.over_number = {d_alias}.over_number
+                  AND d_pp.delivery_seq <= {d_alias}.delivery_seq
+            ) <= {pi_alias}.pp_to_ball_seq THEN 'powerplay'
+            ELSE 'middle'
+        END
+    """
+
+
+def _get_player_names(db: Session, player_id: str) -> list[str]:
+    return list(
+        db.execute(
+            text("SELECT DISTINCT player_name FROM match_squads WHERE player_id = :player_id"),
+            {"player_id": player_id},
+        ).scalars().all()
+    )
+
+
 def _get_matchups(
     db: Session,
     player_id: str,
@@ -47,23 +80,36 @@ def _get_matchups(
     order: str = "desc",
 ) -> tuple[int, list[dict]]:
     ensure_eligible_player(db, player_id)
+    player_names = _get_player_names(db, player_id)
+    if not player_names:
+        return 0, []
 
     is_batting = role == "batting"
-    self_col = "bat_ms.player_id" if is_batting else "bowl_ms.player_id"
-    opp_col = "bowl_ms.player_id" if is_batting else "bat_ms.player_id"
-    w_self_col = "wbat_ms.player_id" if is_batting else "wbowl_ms.player_id"
-    w_opp_col = "wbowl_ms.player_id" if is_batting else "wbat_ms.player_id"
+    self_alias = "bat_ms" if is_batting else "bowl_ms"
+    opp_alias = "bowl_ms" if is_batting else "bat_ms"
+    w_self_alias = "wbat_ms" if is_batting else "wbowl_ms"
+    w_opp_alias = "wbowl_ms" if is_batting else "wbat_ms"
+    d_self_col = "batter" if is_batting else "bowler"
+    d_opp_col = "bowler" if is_batting else "batter"
+    w_self_col = "batter_out" if is_batting else "bowler"
+    w_opp_col = "bowler" if is_batting else "batter_out"
     min_col = "balls_faced" if is_batting else "legal_balls"
 
     sort_map = _BATTING_MATCHUP_SORTS if is_batting else _BOWLING_MATCHUP_SORTS
     sort_col = sort_map[sort]
     sort_dir = "ASC" if order == "asc" else "DESC"
 
+    matches_join_d = f"JOIN matches m ON m.match_id = d.match_id" if season is not None else ""
+    matches_join_w = f"JOIN matches m ON m.match_id = w.match_id" if season is not None else ""
     season_filter = "AND m.season = :season" if season is not None else ""
-    opp_filter = f"AND {opp_col} = :opponent_id" if opponent_id is not None else ""
-    w_opp_filter = f"AND {w_opp_col} = :opponent_id" if opponent_id is not None else ""
+    opp_filter = f"AND {opp_alias}.player_id = :opponent_id" if opponent_id is not None else ""
+    w_opp_filter = f"AND {w_opp_alias}.player_id = :opponent_id" if opponent_id is not None else ""
 
-    params: dict = {"player_id": player_id, "min_balls": min_balls}
+    params: dict = {
+        "player_id": player_id,
+        "player_names": player_names,
+        "min_balls": min_balls,
+    }
     if season is not None:
         params["season"] = season
     if opponent_id is not None:
@@ -72,7 +118,7 @@ def _get_matchups(
     cte_sql = f"""
         WITH del_agg AS (
             SELECT
-                {opp_col} AS opponent_id,
+                {opp_alias}.player_id AS opponent_id,
                 COUNT(DISTINCT d.match_id)::int AS matches,
                 COUNT(*)::int AS total_deliveries,
                 COUNT(*) FILTER (WHERE d.wides = 0 AND d.noballs = 0)::int AS legal_balls,
@@ -84,38 +130,40 @@ def _get_matchups(
                 COUNT(*) FILTER (WHERE d.wides = 0 AND d.batter_runs = 0)::int AS batting_dot_balls,
                 COUNT(*) FILTER (WHERE d.wides = 0 AND d.noballs = 0 AND d.batter_runs = 0)::int AS bowler_dot_balls,
                 COUNT(*) FILTER (WHERE d.wides = 0 AND d.noballs = 0 AND d.total_runs = 0)::int AS strict_dot_balls
-            FROM match_squads {"bat_ms" if is_batting else "bowl_ms"}
-            JOIN matches m ON m.match_id = {("bat_ms" if is_batting else "bowl_ms")}.match_id
-            JOIN deliveries d
-              ON d.match_id = {("bat_ms" if is_batting else "bowl_ms")}.match_id
-             AND d.{"batter" if is_batting else "bowler"} = {("bat_ms" if is_batting else "bowl_ms")}.player_name
-             AND d.innings_number <= {REGULAR_INNINGS}
-            JOIN match_squads {"bowl_ms" if is_batting else "bat_ms"}
-              ON {("bowl_ms" if is_batting else "bat_ms")}.match_id = d.match_id
-             AND {("bowl_ms" if is_batting else "bat_ms")}.player_name = d.{"bowler" if is_batting else "batter"}
-            WHERE {self_col} = :player_id
+            FROM deliveries d
+            JOIN match_squads {self_alias}
+              ON {self_alias}.match_id = d.match_id
+             AND {self_alias}.player_name = d.{d_self_col}
+             AND {self_alias}.player_id = :player_id
+            {matches_join_d}
+            JOIN match_squads {opp_alias}
+              ON {opp_alias}.match_id = d.match_id
+             AND {opp_alias}.player_name = d.{d_opp_col}
+            WHERE d.{d_self_col} = ANY(:player_names)
+              AND d.innings_number <= {REGULAR_INNINGS}
               {season_filter}
               {opp_filter}
-            GROUP BY {opp_col}
+            GROUP BY {opp_alias}.player_id
         ),
         wkt_agg AS (
             SELECT
-                {w_opp_col} AS opponent_id,
+                {w_opp_alias}.player_id AS opponent_id,
                 COUNT(*)::int AS dismissals
-            FROM match_squads {"wbat_ms" if is_batting else "wbowl_ms"}
-            JOIN matches m ON m.match_id = {("wbat_ms" if is_batting else "wbowl_ms")}.match_id
-            JOIN wickets w
-              ON w.match_id = {("wbat_ms" if is_batting else "wbowl_ms")}.match_id
-             AND w.{"batter_out" if is_batting else "bowler"} = {("wbat_ms" if is_batting else "wbowl_ms")}.player_name
-             AND w.innings_number <= {REGULAR_INNINGS}
-             AND w.kind_of_wicket IN {BOWLER_WICKETS}
-            JOIN match_squads {"wbowl_ms" if is_batting else "wbat_ms"}
-              ON {("wbowl_ms" if is_batting else "wbat_ms")}.match_id = w.match_id
-             AND {("wbowl_ms" if is_batting else "wbat_ms")}.player_name = w.{"bowler" if is_batting else "batter_out"}
-            WHERE {w_self_col} = :player_id
+            FROM wickets w
+            JOIN match_squads {w_self_alias}
+              ON {w_self_alias}.match_id = w.match_id
+             AND {w_self_alias}.player_name = w.{w_self_col}
+             AND {w_self_alias}.player_id = :player_id
+            {matches_join_w}
+            JOIN match_squads {w_opp_alias}
+              ON {w_opp_alias}.match_id = w.match_id
+             AND {w_opp_alias}.player_name = w.{w_opp_col}
+            WHERE w.{w_self_col} = ANY(:player_names)
+              AND w.innings_number <= {REGULAR_INNINGS}
+              AND w.kind_of_wicket IN {BOWLER_WICKETS}
               {season_filter}
               {w_opp_filter}
-            GROUP BY {w_opp_col}
+            GROUP BY {w_opp_alias}.player_id
         ),
         combined AS (
             SELECT
@@ -151,21 +199,28 @@ def _get_matchups(
         )
     """
 
-    total = db.execute(
-        text(f"{cte_sql} SELECT COUNT(*)::int FROM combined"),
-        params,
-    ).scalar_one()
-
     rows = db.execute(
         text(
-            f"{cte_sql} SELECT * FROM combined "
+            f"{cte_sql} SELECT *, COUNT(*) OVER()::int AS _total_count FROM combined "
             f"ORDER BY {sort_col} {sort_dir} NULLS LAST, opponent_id ASC "
             f"OFFSET :skip LIMIT :limit"
         ),
         {**params, "skip": skip, "limit": limit},
     ).mappings().all()
 
-    return total, [dict(r) for r in rows]
+    if rows:
+        total = rows[0]["_total_count"]
+        cleaned = [{k: v for k, v in r.items() if k != "_total_count"} for r in rows]
+        return total, cleaned
+
+    if skip == 0:
+        return 0, []
+
+    total = db.execute(
+        text(f"{cte_sql} SELECT COUNT(*)::int FROM combined"),
+        params,
+    ).scalar_one()
+    return total, []
 
 
 def get_batting_matchups(db: Session, player_id: str, **kwargs) -> tuple[int, list[dict]]:
@@ -208,67 +263,58 @@ def _get_phase_cohort(db: Session, player_id: str, *, season: str | None) -> dic
 def get_batting_phases(db: Session, player_id: str, *, season: str | None = None) -> dict:
     player = ensure_eligible_player(db, player_id)
     cohort = _get_phase_cohort(db, player_id, season=season)
+    player_names = _get_player_names(db, player_id)
+    if not player_names:
+        return {
+            "player_id": player["player_id"],
+            "player_name": player["player_name"],
+            **cohort,
+            "phases": [],
+        }
 
+    matches_join = "JOIN matches m ON m.match_id = ms.match_id" if season is not None else ""
     season_where = "AND m.season = :season" if season is not None else ""
-    params: dict = {"player_id": player_id}
+    params: dict = {"player_id": player_id, "player_names": player_names}
     if season is not None:
         params["season"] = season
 
-    # Compute exact delivery ordinal within each over for powerplay assignment.
     rows = db.execute(
         text(f"""
             WITH player_innings AS (
                 SELECT DISTINCT ms.match_id, ms.player_name, mi.innings_number,
                                 mi.pp_to_over_num, mi.pp_to_ball_seq
                 FROM match_squads ms
-                JOIN matches m ON m.match_id = ms.match_id
+                {matches_join}
                 JOIN match_innings mi ON mi.match_id = ms.match_id
                 WHERE ms.player_id = :player_id
                   AND mi.phase_eligibility = 'full_20'
                   {season_where}
             ),
-            del_pos AS (
+            bat_raw AS (
                 SELECT
                     d.match_id,
                     d.innings_number,
-                    d.over_number,
-                    d.ball_number,
-                    d.delivery_seq,
-                    d.batter,
-                    d.non_striker,
-                    d.bowler,
+                    {_phase_case_sql("d", "pi")} AS phase,
                     d.batter_runs,
                     d.wides,
-                    d.non_boundary,
-                    pi.player_name,
-                    CASE
-                        WHEN d.over_number < pi.pp_to_over_num
-                          OR (d.over_number = pi.pp_to_over_num
-                              AND ROW_NUMBER() OVER (
-                                  PARTITION BY d.match_id, d.innings_number, d.over_number
-                                  ORDER BY d.delivery_seq ASC
-                              ) <= pi.pp_to_ball_seq)
-                        THEN 'powerplay'
-                        WHEN d.over_number >= {_DEATH_START_OVER} THEN 'death'
-                        ELSE 'middle'
-                    END AS phase
-                FROM player_innings pi
-                JOIN deliveries d
-                  ON d.match_id = pi.match_id
-                 AND d.innings_number = pi.innings_number
+                    d.non_boundary
+                FROM deliveries d
+                JOIN player_innings pi
+                  ON pi.match_id = d.match_id
+                 AND pi.innings_number = d.innings_number
+                 AND pi.player_name = d.batter
+                WHERE d.batter = ANY(:player_names)
+                  AND d.innings_number <= {REGULAR_INNINGS}
             ),
             bat_del AS (
                 SELECT
                     phase,
-                    COUNT(DISTINCT match_id)::int AS matches,
-                    COUNT(DISTINCT (match_id, innings_number))::int AS innings,
                     COALESCE(SUM(batter_runs), 0)::int AS runs,
                     COUNT(*) FILTER (WHERE wides = 0)::int AS balls_faced,
                     COUNT(*) FILTER (WHERE batter_runs = 4 AND NOT non_boundary)::int AS fours,
                     COUNT(*) FILTER (WHERE batter_runs = 6 AND NOT non_boundary)::int AS sixes,
                     COUNT(*) FILTER (WHERE wides = 0 AND batter_runs = 0)::int AS dot_balls
-                FROM del_pos
-                WHERE batter = player_name
+                FROM bat_raw
                 GROUP BY phase
             ),
             wkt_resolved AS (
@@ -276,17 +322,19 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
                     w.wicket_id,
                     w.match_id,
                     w.innings_number,
-                    dp.phase
-                FROM player_innings pi
-                JOIN wickets w
-                  ON w.match_id = pi.match_id
-                 AND w.innings_number = pi.innings_number
-                 AND w.batter_out = pi.player_name
-                 AND w.kind_of_wicket NOT IN {NOT_A_DISMISSAL}
-                JOIN del_pos dp
-                  ON dp.match_id = w.match_id
-                 AND dp.innings_number = w.innings_number
-                 AND dp.delivery_seq = w.delivery_seq
+                    {_phase_case_sql("d", "pi")} AS phase
+                FROM wickets w
+                JOIN player_innings pi
+                  ON pi.match_id = w.match_id
+                 AND pi.innings_number = w.innings_number
+                 AND pi.player_name = w.batter_out
+                JOIN deliveries d
+                  ON d.match_id = w.match_id
+                 AND d.innings_number = w.innings_number
+                 AND d.delivery_seq = w.delivery_seq
+                WHERE w.batter_out = ANY(:player_names)
+                  AND w.innings_number <= {REGULAR_INNINGS}
+                  AND w.kind_of_wicket NOT IN {NOT_A_DISMISSAL}
             ),
             bat_wkt AS (
                 SELECT phase, COUNT(*)::int AS dismissals
@@ -294,7 +342,7 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
                 GROUP BY phase
             ),
             all_phases AS (
-                SELECT DISTINCT match_id, innings_number, phase FROM del_pos WHERE batter = player_name
+                SELECT DISTINCT match_id, innings_number, phase FROM bat_raw
                 UNION
                 SELECT DISTINCT match_id, innings_number, phase FROM wkt_resolved
             ),
@@ -341,9 +389,18 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
 def get_bowling_phases(db: Session, player_id: str, *, season: str | None = None) -> dict:
     player = ensure_eligible_player(db, player_id)
     cohort = _get_phase_cohort(db, player_id, season=season)
+    player_names = _get_player_names(db, player_id)
+    if not player_names:
+        return {
+            "player_id": player["player_id"],
+            "player_name": player["player_name"],
+            **cohort,
+            "phases": [],
+        }
 
+    matches_join = "JOIN matches m ON m.match_id = ms.match_id" if season is not None else ""
     season_where = "AND m.season = :season" if season is not None else ""
-    params: dict = {"player_id": player_id}
+    params: dict = {"player_id": player_id, "player_names": player_names}
     if season is not None:
         params["season"] = season
 
@@ -353,43 +410,29 @@ def get_bowling_phases(db: Session, player_id: str, *, season: str | None = None
                 SELECT DISTINCT ms.match_id, ms.player_name, mi.innings_number,
                                 mi.pp_to_over_num, mi.pp_to_ball_seq
                 FROM match_squads ms
-                JOIN matches m ON m.match_id = ms.match_id
+                {matches_join}
                 JOIN match_innings mi ON mi.match_id = ms.match_id
                 WHERE ms.player_id = :player_id
                   AND mi.phase_eligibility = 'full_20'
                   {season_where}
             ),
-            del_pos AS (
+            bowl_raw AS (
                 SELECT
                     d.match_id,
                     d.innings_number,
-                    d.over_number,
-                    d.ball_number,
-                    d.delivery_seq,
-                    d.batter,
-                    d.non_striker,
-                    d.bowler,
+                    {_phase_case_sql("d", "pi")} AS phase,
                     d.batter_runs,
                     d.total_runs,
                     d.wides,
                     d.noballs,
-                    d.non_boundary,
-                    pi.player_name,
-                    CASE
-                        WHEN d.over_number < pi.pp_to_over_num
-                          OR (d.over_number = pi.pp_to_over_num
-                              AND ROW_NUMBER() OVER (
-                                  PARTITION BY d.match_id, d.innings_number, d.over_number
-                                  ORDER BY d.delivery_seq ASC
-                              ) <= pi.pp_to_ball_seq)
-                        THEN 'powerplay'
-                        WHEN d.over_number >= {_DEATH_START_OVER} THEN 'death'
-                        ELSE 'middle'
-                    END AS phase
-                FROM player_innings pi
-                JOIN deliveries d
-                  ON d.match_id = pi.match_id
-                 AND d.innings_number = pi.innings_number
+                    d.non_boundary
+                FROM deliveries d
+                JOIN player_innings pi
+                  ON pi.match_id = d.match_id
+                 AND pi.innings_number = d.innings_number
+                 AND pi.player_name = d.bowler
+                WHERE d.bowler = ANY(:player_names)
+                  AND d.innings_number <= {REGULAR_INNINGS}
             ),
             bowl_del AS (
                 SELECT
@@ -407,24 +450,25 @@ def get_bowling_phases(db: Session, player_id: str, *, season: str | None = None
                     COALESCE(SUM(wides), 0)::int AS wides_runs,
                     COUNT(*) FILTER (WHERE noballs > 0)::int AS noballs_balls,
                     COALESCE(SUM(noballs), 0)::int AS noballs_runs
-                FROM del_pos
-                WHERE bowler = player_name
+                FROM bowl_raw
                 GROUP BY phase
             ),
             wkt_resolved AS (
                 SELECT
                     w.wicket_id,
-                    dp.phase
-                FROM player_innings pi
-                JOIN wickets w
-                  ON w.match_id = pi.match_id
-                 AND w.innings_number = pi.innings_number
-                 AND w.bowler = pi.player_name
-                 AND w.kind_of_wicket IN {BOWLER_WICKETS}
-                JOIN del_pos dp
-                  ON dp.match_id = w.match_id
-                 AND dp.innings_number = w.innings_number
-                 AND dp.delivery_seq = w.delivery_seq
+                    {_phase_case_sql("d", "pi")} AS phase
+                FROM wickets w
+                JOIN player_innings pi
+                  ON pi.match_id = w.match_id
+                 AND pi.innings_number = w.innings_number
+                 AND pi.player_name = w.bowler
+                JOIN deliveries d
+                  ON d.match_id = w.match_id
+                 AND d.innings_number = w.innings_number
+                 AND d.delivery_seq = w.delivery_seq
+                WHERE w.bowler = ANY(:player_names)
+                  AND w.innings_number <= {REGULAR_INNINGS}
+                  AND w.kind_of_wicket IN {BOWLER_WICKETS}
             ),
             bowl_wkt AS (
                 SELECT phase, COUNT(*)::int AS wickets

@@ -484,3 +484,20 @@ Migration `009` adds nullable columns with no defaults. `010` requires a complet
 The backfill locks `matches`, `deliveries`, `wickets`, `wicket_fielders`, `match_squads`, `players` in that fixed order with `SHARE ROW EXCLUSIVE`, and a 10-second lock timeout. It checks all raw files and every existing delivery, wicket, registry ID, and fielder relationship before updating only missing identities in one transaction. `010` takes `ACCESS EXCLUSIVE` on deliveries then wickets; `011` validates before final short `ACCESS EXCLUSIVE` `SET NOT NULL` operations. Local stage wall times and relation growth must be measured on the actual target; do not extrapolate them to production Neon. A raw source revision after the approved manifest dry-run aborts `--apply`; a new raw revision requires a fresh review and dry-run.
 
 Before eventual production rollout, obtain explicit approval, verify the production baseline/schema and raw file revision, measure storage headroom and lock contention, take a fresh production backup, coordinate all writers to supply exact identities, apply the migrations in order, run all independent verifiers, and deploy identity-aware backend readers only after `011` succeeds. The old backend's future write behavior under the final constraints is unverified; rollback must be planned as a coordinated database/application restore, never an automatic destructive down migration.
+
+## 12. Step 3G.3 — Local Read-Only Performance Benchmark Reproduction
+
+Use `backend/scripts/Verification/benchmark_step3g3.py` only against the explicitly validated local read-only `cricketiq_wicket_identity_rehearsal_3g2b` database. Store JSON evidence outside the repository under `~/Backups/CricketIQ/`; the script creates a unique output file with owner-only permissions and terminates its isolated single-worker Uvicorn server on exit:
+
+```bash
+VERIFY_DATABASE_URL=postgresql://sriram@localhost:5432/cricketiq_wicket_identity_rehearsal_3g2b \
+  python3 backend/scripts/Verification/benchmark_step3g3.py \
+  --output ~/Backups/CricketIQ/step3g3_check_YYYYMMDD_HHMMSS.json --warmup 3 --iterations 20
+```
+
+- The launcher verifies the actual local database identity. The benchmark-only ASGI entry point checks read-only mode, user, database, loopback address and port on every SQLAlchemy checkout. The server binds to loopback; readiness checks require the launched PID to own the listening port. Request timeouts, workload bounds and an RSS stop condition apply. Output paths must not already exist.
+- Row counts and ordered projection checksums are asserted identical before and after the run. The new 17-table set includes `players`, `match_squads`, team and venue aliases, source deliveries/wickets, and derived aggregates; `last_updated` is excluded only from the three career aggregate projections. The earlier 11-table evidence cannot be retroactively expanded.
+- For the bounded mixed-workload stability check, use `--stability-only --stability-seconds 60` with a unique output path. This runs concurrency 8 and 16 for approximately 60 seconds each. The JSON records API-server RSS separately from benchmark client/PostgreSQL, connection samples, request outcomes and latency distributions. A connection count from `pg_stat_activity` includes other local clients; it is not an isolated pool size measurement.
+- The complete raw phase verifier `reconcile_step3g_identity_phase.py` uses the raw match registry, deliveries, wickets and independent phase classification for every eligible player's career and applicable player-season batting and bowling response. It uses persisted `matches.season` only for the season label. Run it with an explicit rehearsal `VERIFY_DATABASE_URL`; it does not write to the database.
+- Do **not** commit benchmark JSON artifacts or local database dumps into the repository.
+- Local macOS RSS and loopback PostgreSQL latencies do **not** reflect Render 512 MB Linux container memory accounting or Neon network RTT/cold starts.
