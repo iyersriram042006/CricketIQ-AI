@@ -147,7 +147,7 @@ def test_vs_bowler_missing_player_and_no_encounters(client):
     assert no_encounters.status_code == 200
     assert no_encounters.json() == {
         "bowler_id": "b1",
-        "bowler": "b1",
+        "bowler": "Xavier",
         "balls": 0,
         "runs": 0,
         "fours": 0,
@@ -2581,14 +2581,14 @@ def test_player_profile_response_contracts_and_openapi_schemas(client):
     vs_by_id = client.get("/players/a1/vs-bowler", params={"bowler": "b1"})
     assert vs_by_id.status_code == 200
     assert vs_by_id.json()["bowler_id"] == "b1"
-    assert vs_by_id.json()["bowler"] == "b1"
+    assert vs_by_id.json()["bowler"] == "Xavier"
 
-    # Zero-encounter vs-bowler preserves integer zeros, null ratios, and bowler_id.
+    # Zero-encounter vs-bowler preserves integer zeros, null ratios, and canonical bowler name.
     zero_vs = client.get("/players/a4/vs-bowler", params={"bowler": "b1"})
     assert zero_vs.status_code == 200
     assert zero_vs.json() == {
         "bowler_id": "b1",
-        "bowler": "b1",
+        "bowler": "Xavier",
         "balls": 0,
         "runs": 0,
         "fours": 0,
@@ -2813,7 +2813,7 @@ def test_player_profile_nullable_fields_and_zero_denominators(client, database):
         conn.close()
 
 
-def test_all_47_application_routes_declare_explicit_response_model(client):
+def test_all_78_application_routes_declare_explicit_response_model(client):
     from fastapi.routing import APIRoute
 
     framework_paths = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
@@ -2829,7 +2829,7 @@ def test_all_47_application_routes_declare_explicit_response_model(client):
         return collected
 
     app_routes = collect_api_routes(client.app.routes)
-    assert len(app_routes) == 47
+    assert len(app_routes) == 78
     missing = [f"{sorted(r.methods)} {r.path}" for r in app_routes if r.response_model is None]
     assert missing == []
 
@@ -2839,7 +2839,7 @@ def test_all_47_application_routes_declare_explicit_response_model(client):
         for path, item in spec["paths"].items()
         for method, op in item.items()
     ]
-    assert len(operations) == 47
+    assert len(operations) == 78
     for method, path, op in operations:
         schema = op["responses"]["200"]["content"]["application/json"]["schema"]
         if schema.get("type") == "array":

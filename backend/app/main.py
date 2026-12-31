@@ -15,6 +15,10 @@ from app.api.extras_breakdown import router as extras_breakdown_router
 from app.api.analytics.stats import router as analytics_router
 from app.api.scorecard import router as scorecard_router
 from app.api.player_profile import router as player_profile_router
+from app.api.batting_analytics import router as batting_analytics_router
+from app.api.bowling_analytics import router as bowling_analytics_router
+from app.api.fielding_analytics import router as fielding_analytics_router
+from app.api.advanced_analytics import router as advanced_analytics_router
 from app.api.venue_analytics import router as venue_analytics_router
 from app.schemas.home import HomeResponse
 
@@ -53,6 +57,10 @@ app.include_router(extras_breakdown_router)
 app.include_router(analytics_router)
 app.include_router(scorecard_router)
 app.include_router(player_profile_router)
+app.include_router(batting_analytics_router)
+app.include_router(bowling_analytics_router)
+app.include_router(fielding_analytics_router)
+app.include_router(advanced_analytics_router)
 app.include_router(venue_analytics_router)
 
 @app.get("/", response_model=HomeResponse)

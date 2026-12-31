@@ -175,13 +175,14 @@ def get_recent_innings(
     query = text("""
         SELECT
             pms.season,
-            pms.opponent,
+            COALESCE(ta.canonical_name, pms.opponent) AS opponent,
             pms.runs,
             pms.balls_faced,
             pms.strike_rate,
             pms.out
         FROM player_match_stats pms
         JOIN matches m ON m.match_id = pms.match_id
+        LEFT JOIN team_aliases ta ON pms.opponent = ta.original_name
         WHERE pms.player_id = :player_id
         ORDER BY m.match_date DESC, pms.match_id DESC
         LIMIT 10
@@ -432,6 +433,11 @@ def get_vs_bowler(
                     "player_ids": sorted(bowler_ids)},
         )
 
+    canonical_bowler = db.execute(
+        text("SELECT player_name FROM players WHERE player_id = :bowler_id"),
+        {"bowler_id": bowler_ids[0]},
+    ).scalar_one()
+
     query = text(f"""
         WITH faced AS (
             SELECT
@@ -462,7 +468,7 @@ def get_vs_bowler(
         )
         SELECT
             :bowler_id AS bowler_id,
-            :bowler AS bowler,
+            :bowler_name AS bowler,
             balls, runs, fours, sixes, dismissals,
             ROUND(runs::numeric / NULLIF(dismissals, 0), 2) AS average,
             ROUND(100.0 * runs / NULLIF(balls, 0), 2) AS strike_rate
@@ -470,5 +476,6 @@ def get_vs_bowler(
     """)
 
     return db.execute(
-        query, {"player_id": player_id, "bowler": bowler, "bowler_id": bowler_ids[0]}
+        query,
+        {"player_id": player_id, "bowler_name": canonical_bowler, "bowler_id": bowler_ids[0]},
     ).mappings().first()

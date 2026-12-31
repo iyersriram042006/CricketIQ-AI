@@ -732,9 +732,11 @@ def rebuild(cur):
         f"INSERT INTO player_fielding_career_stats ({FIELDING_CAREER_COLUMNS}) "
         f"SELECT {FIELDING_CAREER_COLUMNS} FROM new_field_career"
     )
-    # REFRESH MATERIALIZED VIEW (without CONCURRENTLY, which cannot run inside a transaction)
-    # holds ACCESS EXCLUSIVE on player_stats from here until COMMIT: concurrent readers of
-    # top-batters / orange-cap block briefly rather than seeing inconsistent pre/post snapshots.
+    # Plain REFRESH MATERIALIZED VIEW holds ACCESS EXCLUSIVE on player_stats until COMMIT
+    # (blocking concurrent top-batters / orange-cap readers briefly rather than exposing torn state).
+    # Note: PostgreSQL does allow REFRESH MATERIALIZED VIEW CONCURRENTLY inside a transaction
+    # block (requiring an already-populated MV and a unique index without WHERE); plain refresh
+    # is retained here because the 741-row MV refreshes in milliseconds offline.
     cur.execute("REFRESH MATERIALIZED VIEW player_stats")
 
     failures = []
