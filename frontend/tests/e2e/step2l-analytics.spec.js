@@ -13,7 +13,10 @@ const VIEWPORTS = [
 ];
 
 const THEMES = ["light", "dark"];
-const OUT_DIR = path.resolve("test-artifacts/step2l-analytics");
+const OUT_DIR = path.resolve(
+  process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run",
+  "step2l-analytics",
+);
 const overflowResults = [];
 
 function measureLayout() {

@@ -13,7 +13,10 @@ const VIEWPORTS = [
 ];
 
 const THEMES = ["light", "dark"];
-const OUTPUT_ROOT = path.resolve("test-artifacts/step2g-dashboard");
+const OUTPUT_ROOT = path.resolve(
+  process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run",
+  "step2g-dashboard",
+);
 const overflowResults = [];
 
 test.describe("Step 2G Dashboard redesign — themes, chart SVG tokens, and 12-capture matrix", () => {

@@ -245,6 +245,10 @@ test.describe("Baseline functional E2E regression suite", () => {
     page,
   }) => {
     let failVenues = true;
+    let releaseSeasonStats;
+    const seasonStatsGate = new Promise((resolve) => {
+      releaseSeasonStats = resolve;
+    });
     const apiSpy = await installMockApi(page, {
       allowConsoleErrors: true,
       handler: async (req, route, corsHeaders) => {
@@ -261,7 +265,7 @@ test.describe("Baseline functional E2E regression suite", () => {
           return { body: [] };
         }
         if (req.path === "/players/ba607b88/season-stats") {
-          await new Promise((r) => setTimeout(r, 150));
+          await seasonStatsGate;
           return false;
         }
         return false;
@@ -274,6 +278,7 @@ test.describe("Baseline functional E2E regression suite", () => {
     await expect(page.getByText("No opponent statistics available.")).toBeVisible();
     await expect(page.getByText("Unable to load data. Please try again.")).toBeVisible();
     await expect(page.getByText("75*")).toBeVisible();
+    releaseSeasonStats();
     await expect(page.getByText("165.85")).toBeVisible();
 
     const venueCallsBefore = apiSpy.requests.filter(

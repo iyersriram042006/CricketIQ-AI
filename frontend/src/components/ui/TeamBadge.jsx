@@ -4,17 +4,18 @@ import { getTeamLogo } from "../../utils/teamLogos";
 import { formatStat } from "../../utils/errors";
 
 const SIZES = {
-  xs: { box: "h-6 w-6", text: "text-[10px]" },
-  sm: { box: "h-8 w-8", text: "text-[11px]" },
-  md: { box: "h-10 w-10", text: "text-xs" },
-  lg: { box: "h-14 w-14", text: "text-sm" },
-  xl: { box: "h-20 w-20", text: "text-base" },
+  xs: { box: "h-6 w-6", text: "text-[10px]", px: 24 },
+  sm: { box: "h-8 w-8", text: "text-[11px]", px: 32 },
+  md: { box: "h-10 w-10", text: "text-xs", px: 40 },
+  lg: { box: "h-14 w-14", text: "text-sm", px: 56 },
+  xl: { box: "h-20 w-20", text: "text-base", px: 80 },
 };
 
 function TeamBadge({
   teamName,
   size = "md",
   showName = false,
+  loading = "eager",
   className = "",
   nameClassName = "",
 }) {
@@ -30,6 +31,10 @@ function TeamBadge({
     <img
       src={logoSrc}
       alt={showName ? "" : label}
+      width={sizeConfig.px}
+      height={sizeConfig.px}
+      loading={loading}
+      decoding="async"
       aria-hidden={showName ? "true" : undefined}
       onError={() => setFailedSrc(logoSrc)}
       className={`${sizeConfig.box} shrink-0 object-contain`}

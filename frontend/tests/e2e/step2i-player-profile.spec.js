@@ -13,7 +13,10 @@ const VIEWPORTS = [
 ];
 
 const THEMES = ["light", "dark"];
-const OUTPUT_ROOT = path.resolve("test-artifacts/step2i-player-profile");
+const OUTPUT_ROOT = path.resolve(
+  process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run",
+  "step2i-player-profile",
+);
 const overflowResults = [];
 
 test.describe("Step 2I Player Profile redesign — themes, chart SVG stroke, wrapper removal, and 12-capture matrix", () => {

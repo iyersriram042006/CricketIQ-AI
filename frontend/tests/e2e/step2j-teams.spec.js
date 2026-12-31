@@ -13,8 +13,9 @@ const VIEWPORTS = [
 ];
 
 const THEMES = ["light", "dark"];
-const TEAMS_OUT = path.resolve("test-artifacts/step2j-teams");
-const PROFILE_OUT = path.resolve("test-artifacts/step2j-team-profile");
+const ARTIFACT_ROOT = process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run";
+const TEAMS_OUT = path.resolve(ARTIFACT_ROOT, "step2j-teams");
+const PROFILE_OUT = path.resolve(ARTIFACT_ROOT, "step2j-team-profile");
 const teamsOverflow = [];
 const profileOverflow = [];
 

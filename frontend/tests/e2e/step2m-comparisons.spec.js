@@ -26,8 +26,9 @@ const ALL_ROUTES = [
   { path: "/team-comparison", marker: "Team Comparison" },
 ];
 
-const PLAYER_OUT = path.resolve("test-artifacts/step2m-player-comparison");
-const TEAM_OUT = path.resolve("test-artifacts/step2m-team-comparison");
+const ARTIFACT_ROOT = process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run";
+const PLAYER_OUT = path.resolve(ARTIFACT_ROOT, "step2m-player-comparison");
+const TEAM_OUT = path.resolve(ARTIFACT_ROOT, "step2m-team-comparison");
 const playerOverflow = [];
 const teamOverflow = [];
 

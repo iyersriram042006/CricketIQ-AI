@@ -13,7 +13,10 @@ const VIEWPORTS = [
 ];
 
 const THEMES = ["light", "dark"];
-const OUTPUT_ROOT = path.resolve("test-artifacts/step2h-players");
+const OUTPUT_ROOT = path.resolve(
+  process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run",
+  "step2h-players",
+);
 const overflowResults = [];
 
 test.describe("Step 2H Players directory redesign — themes, wrapper removal, and 12-capture matrix", () => {

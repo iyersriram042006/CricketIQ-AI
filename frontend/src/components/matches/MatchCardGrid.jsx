@@ -43,8 +43,8 @@ function MatchCardGrid({ matches }) {
 
               <div className="flex min-w-0 items-start gap-3">
                 <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                  <TeamBadge teamName={match.team_1} size="sm" />
-                  <TeamBadge teamName={match.team_2} size="sm" />
+                  <TeamBadge teamName={match.team_1} size="sm" loading="lazy" />
+                  <TeamBadge teamName={match.team_2} size="sm" loading="lazy" />
                 </div>
 
                 <h2 className="min-w-0 font-display text-base font-bold leading-snug text-on-surface transition-colors duration-[var(--ciq-duration-state)] group-hover:text-primary sm:text-lg">

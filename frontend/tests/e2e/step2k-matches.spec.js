@@ -18,8 +18,9 @@ const SUPER_OVER_VIEWPORTS = [
   { width: 390, height: 844, label: "390x844" },
 ];
 
-const MATCHES_OUT = path.resolve("test-artifacts/step2k-matches");
-const SCORECARD_OUT = path.resolve("test-artifacts/step2k-match-scorecard");
+const ARTIFACT_ROOT = process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/latest-run";
+const MATCHES_OUT = path.resolve(ARTIFACT_ROOT, "step2k-matches");
+const SCORECARD_OUT = path.resolve(ARTIFACT_ROOT, "step2k-match-scorecard");
 const matchesOverflow = [];
 const scorecardOverflow = [];
 
