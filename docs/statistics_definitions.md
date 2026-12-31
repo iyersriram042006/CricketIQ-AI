@@ -10,6 +10,12 @@ Source: Cricsheet JSON (parsed losslessly with `parse_float=str`). Applies to `p
 4. `backend/migrations/007_phase3_validate_and_aggregates.sql` (enforces `NOT NULL` with no default + arithmetic CHECKs + creates empty bowling/fielding aggregate tables)
 5. `backend/migrations/008_phase3_indexes.sql` (creates 5 non-redundant Phase 3 indexes; rejects execution before `007`)
 6. `backend/scripts/Analytics/stats_pipeline.py` (dry-run default, then `--apply`; transactional rebuild of all batting, bowling, fielding aggregates and `player_stats` MV)
+7. `backend/migrations/009_wicket_identity_expand.sql` (adds nullable exact wicket event positions)
+8. `backend/scripts/Migration/backfill_wicket_identity_from_raw.py` (validated dry-run, then `--apply` with the printed raw manifest SHA-256)
+9. `backend/migrations/010_wicket_identity_constraints.sql`, then `011_wicket_identity_validate.sql` (unique event key, positive sequences, composite delivery FK, validated constraints, and final `NOT NULL`)
+10. Re-run `stats_pipeline.py` on the enforced schema to verify unchanged aggregates. The pipeline explicitly checks the schema stage: the historical post-006/pre-009 build uses its historical dismissed-only label fallback; the enforced post-011 build uses `wickets.delivery_seq` directly. Partial identity stages are rejected.
+
+The Phase 3 historical backfill remains a **pre-009** operation. New identity-aware CSV loading requires post-011 schema and exact extraction headers; it does not replace the historical production rollout sequence.
 
 ## Global rules and NULL/zero semantics
 
@@ -20,6 +26,7 @@ Source: Cricsheet JSON (parsed losslessly with `parse_float=str`). Applies to `p
 | Eligibility | Batting/bowling career tables cover players in `match_squads` (809 in baseline IPL data). `player_fielding_career_stats` covers all players with fielding events including substitute-only fielders (7 in baseline data). Officials-only IDs (148) are excluded from all player aggregate tables; legacy `/players/{id}` lookup remains unchanged. |
 | NULL vs zero | Counts default to `0` for qualifying rows. Ratios use `NULLIF(denominator, 0)` and return `NULL` when undefined (never `0`). `highest_score` and `highest_score_not_out` are `NULL` when `innings = 0`. Unknown historical extras remain `NULL` between `006` and backfill. |
 | Overs arithmetic | Overs strings (e.g., `19.4`) are strictly display formatting of integer `legal_balls`: `CONCAT(legal_balls / 6, '.', legal_balls % 6)`. All calculations use integer `legal_balls`. |
+| Exact wicket event identity | `deliveries.delivery_seq` is the one-based array position within a match innings. `wickets.(match_id, innings_number, delivery_seq, wicket_event_seq)` identifies a single wicket event; `wicket_event_seq` is the one-based index within that delivery's raw `wickets[]` array. Both sequences are positive and non-null in the final schema. `wicket_id` and `wicket_fielders.wicket_id` remain stable. Ball labels can repeat after wides or no-balls and must not be used as chronological keys. Multiple wickets may share a delivery with different event ordinals. |
 
 ## Batting definitions
 

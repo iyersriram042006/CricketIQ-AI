@@ -119,7 +119,7 @@ This is the ball-by-ball heart of the dataset. It's an array because a T20 match
 
 | Field | Meaning |
 |---|---|
-| `actual_delivery` | The over.ball label as it actually happened (e.g. "0.3" appearing twice means a wide was bowled and re-bowled as the "real" 3rd ball) — this is the true chronological sequence key, more reliable than array index for reconstructing exact over composition. |
+| `actual_delivery` | The over.ball **label** as recorded (e.g. "0.3" may appear twice after a wide or no-ball). It is not a unique chronological key. Use the delivery's one-based position within the innings array, stored as `deliveries.delivery_seq`. |
 | `batter` | Player facing the ball. |
 | `non_striker` | Player at the other end. |
 | `bowler` | Player bowling the delivery. |
@@ -131,6 +131,8 @@ This is the ball-by-ball heart of the dataset. It's an array because a T20 match
 | `wickets[].kind` | Method of dismissal: caught, bowled, run out, lbw, stumped, etc. |
 | `wickets[].player_out` | Name of the batter dismissed (not always the facing `batter` — e.g. non-striker run out). |
 | `wickets[].fielders[].name` | Fielder(s) involved in the dismissal (catcher, thrower, etc.). Some dismissals (bowled, lbw) have no fielders. |
+
+In the implemented database, each wicket event retains its historical `wicket_id` and stores `(match_id, innings_number, delivery_seq, wicket_event_seq)`. The last component is the one-based position in that delivery's `wickets[]` array. A composite foreign key links the first three components to the exact delivery, and `wicket_fielders` still references `wicket_id`. The proposed `delivery_id` layout in Section 5 below is conceptual, not the implemented schema.
 
 ---
 

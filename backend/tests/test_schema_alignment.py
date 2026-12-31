@@ -323,20 +323,22 @@ def test_foreign_keys_match_catalog(cur):
         table = Base.metadata.tables[table_name]
         orm_fks = {
             (
-                fk.parent.name,
-                fk.column.table.name,
-                fk.column.name,
+                tuple(element.parent.name for element in fk.elements),
+                fk.elements[0].column.table.name,
+                tuple(element.column.name for element in fk.elements),
             )
-            for fk in table.foreign_keys
+            for fk in table.foreign_key_constraints
         }
         db_fks = set()
         for _name, definition in _fetch_db_constraints(cur, table_name, "f"):
             fk_match = re.fullmatch(
-                r"FOREIGN KEY \((\w+)\) REFERENCES (\w+)\((\w+)\)",
+                r"FOREIGN KEY \(([^)]+)\) REFERENCES (\w+)\(([^)]+)\)",
                 definition,
             )
             assert fk_match, f"Unexpected FK def on {table_name}: {definition!r}"
-            db_fks.add(fk_match.groups())
+            source, target_table, target = fk_match.groups()
+            db_fks.add((tuple(s.strip() for s in source.split(",")), target_table,
+                        tuple(s.strip() for s in target.split(","))))
 
         assert orm_fks == db_fks, f"FK mismatch in {table_name}: ORM={orm_fks}, DB={db_fks}"
 

@@ -211,7 +211,7 @@ def _match_innings_tuple(meta):
 
 
 def backfill_phase3(cur, raw_dir=RAW_DIR):
-    """Backfill Phase 3 columns & tables on an open cursor. Caller commits or rolls back."""
+    """Historical post-006/pre-009 backfill; caller commits or rolls back."""
     t0 = time.perf_counter()
     target = verify_target_identity(cur)
     cur.execute("SET LOCAL lock_timeout = '10s'")
@@ -219,6 +219,15 @@ def backfill_phase3(cur, raw_dir=RAW_DIR):
         "LOCK TABLE matches, deliveries, wickets, match_innings, wicket_fielders, "
         "match_squads, players IN SHARE ROW EXCLUSIVE MODE"
     )
+    cur.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.wickets'::regclass "
+        "AND attname IN ('delivery_seq','wicket_event_seq') AND NOT attisdropped)"
+    )
+    if cur.fetchone()[0]:
+        raise RuntimeError(
+            "Historical Phase 3 backfill runs before migration 009; "
+            "use backfill_wicket_identity_from_raw.py for wicket identity thereafter"
+        )
 
     # 1. Validate matches present in DB
     cur.execute(

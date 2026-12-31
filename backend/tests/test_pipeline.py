@@ -45,7 +45,12 @@ def test_super_over_wicket_does_not_double_or_add_runs(cur):
 
 def test_two_wicket_rows_never_multiply_runs(cur):
     cur.execute("INSERT INTO wickets (match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, kind_of_wicket) VALUES (1, 1, 'Reds', 0, 1, 'Alpha', 'Xavier', 'retired hurt')")
+                "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) "
+                "SELECT 1, 1, 'Reds', 0, 1, 'Alpha', 'Xavier', 'retired hurt', d.delivery_seq, "
+                "COALESCE((SELECT MAX(wicket_event_seq) + 1 FROM wickets w WHERE w.match_id=1 "
+                "AND w.innings_number=1 AND w.delivery_seq=d.delivery_seq), 1) "
+                "FROM deliveries d WHERE d.match_id=1 AND d.innings_number=1 "
+                "AND d.over_number=0 AND d.ball_number=1 ORDER BY d.delivery_seq LIMIT 1")
     stats_pipeline.rebuild(cur)
     assert match_row(cur, "a1")[:2] == (4, 2)
 
@@ -85,7 +90,7 @@ def test_never_dismissed_average_is_null(cur):
 
 
 def test_squad_member_who_never_batted(cur):
-    cur.execute("DELETE FROM deliveries WHERE non_striker = 'Delta'")
+    cur.execute("UPDATE deliveries SET non_striker = 'Alpha' WHERE non_striker = 'Delta'")
     stats_pipeline.rebuild(cur)
     assert career(cur, "a4") == (1, 0, 0, None, 0, 0)
 

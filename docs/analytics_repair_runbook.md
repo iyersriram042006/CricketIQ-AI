@@ -450,3 +450,37 @@ After running `ANALYZE;`, optionally verify planner usage of the 6 Step 6D index
 - `verify_against_raw.py` must print `RESULT: PASS` (`0` mismatches across `1,243` matches, `295,732` deliveries, `2,514` innings, `14,705` wickets, `11,266` fielders, `19,111` PMS, `809` PCS, `14,700` PBMS, `576` PBCS, `685` PFCS, `741` `player_stats` MV, `YS Chahal` & `V Kohli` benchmarks, and existing API checks).
 - Run live API smoke tests against deployed `4aa4a0b` (dashboard counts, `/players`, `/matches`, profiles, comparisons, leaderboards, regular & Super Over scorecards).
 - **Future backend deployment prerequisites:** New Phase 3 API code must only deploy **after** steps `1`–`10` pass on production Neon; any future write/ETL workflow must explicitly supply `noballs, byes, legbyes, penalty` and `scheduled_overs, outcome_type` (no `DEFAULT 0`).
+
+## 11. Step 3G.2B — Exact Wicket Identity (Local Rehearsal)
+
+This section extends the historical sequence without changing migrations `001`–`008`. The current production schema must first be inspected and reconciled against the post-`005` assumptions in Section 10. Production Neon access and rollout were **not** part of Step 3G.2B.
+
+### Identity and loading stages
+
+- Each delivery is identified by `(match_id, innings_number, delivery_seq)` where the one-based sequence comes from raw array order. `actual_delivery`/`ball_number` is a repeatable label after wides or no-balls.
+- Each wicket event is identified by `(match_id, innings_number, delivery_seq, wicket_event_seq)` where the last value is its one-based index in that delivery's `wickets[]` array. The existing `wicket_id` remains the primary key and all `wicket_fielders` rows retain their `wicket_id`.
+- Historical extraction and `backfill_phase3_from_raw.py` run after `006` and before `009`; they use the old seven-field wicket key only for that historical stage. The Phase 3 backfill explicitly rejects post-`009` schemas.
+- `extract_wickets.py` emits both exact sequence columns in `wickets.csv` and `wicket_fielders.csv`. `load_wickets_identity_csv.load_identity_csv(cur, wickets_csv, fielders_csv)` is an identity-aware **initial** wicket load for matches with deliveries, players, and match squads already present on a post-`011` schema. It rejects stale headers and invalid references within a savepoint. There is no complete incremental production importer in this checkpoint.
+- `stats_pipeline.py` checks whether wicket identity is absent (historical pre-`009`) or fully enforced (post-`011`). It refuses partial stages. The historical dismissed-only label fallback is used only before `009`; after `011`, it uses exact `wickets.delivery_seq`.
+
+### Local rehearsal and recovery
+
+The authorized rehearsal database is `cricketiq_wicket_identity_rehearsal_3g2b`. It must never be added to `backend/tests/db_safety.py` or used by destructive pytest fixtures. Acceptance, clone, and historical rehearsal databases remain preserved. Validate the local server/port/user, target absence, backup checksum, and restore counts before any migration. The local backup created on 2026-12-31 is `backups/cricketiq_phase3_acceptance_pre_wicket_identity_20261231_131643.dump`, SHA-256 `de2c42e2e8a6276a1b33cfb9b80f5e5b749f2c35863496d6f66a4de9768710ee`. It is a `pg_dump -Fc --no-owner --no-acl` of the read-only acceptance source; restore used `pg_restore --exit-on-error --single-transaction --no-owner --no-acl` into the newly created database. Keep this backup and never restore over a preserved database.
+
+After independently verifying the exact target URL and taking pre-stage snapshots:
+
+```text
+psql -X -v ON_ERROR_STOP=1 "$WICKET_IDENTITY_DATABASE_URL" -f backend/migrations/009_wicket_identity_expand.sql
+WICKET_IDENTITY_DATABASE_URL=... python3 backend/scripts/Migration/backfill_wicket_identity_from_raw.py
+WICKET_IDENTITY_DATABASE_URL=... python3 backend/scripts/Migration/backfill_wicket_identity_from_raw.py --apply --expected-manifest-sha256 <dry-run-hash>
+psql -X -v ON_ERROR_STOP=1 "$WICKET_IDENTITY_DATABASE_URL" -f backend/migrations/010_wicket_identity_constraints.sql
+psql -X -v ON_ERROR_STOP=1 "$WICKET_IDENTITY_DATABASE_URL" -f backend/migrations/011_wicket_identity_validate.sql
+```
+
+Set `WICKET_IDENTITY_DATABASE_URL` explicitly to an approved **local** target; the script does not load `.env`. Do not put credentials into logs or source control. `011` contains three explicit `BEGIN`/`COMMIT` validation stages; use `psql -v ON_ERROR_STOP=1` or a runner that stops on the first error and preserves those transaction boundaries. The repository's test setup executes these SQL files through an autocommit psycopg2 cursor and exercises historical and enforced stages separately.
+
+Migration `009` adds nullable columns with no defaults. `010` requires a complete raw backfill and adds the unique event key, positive/non-null checks, and `NO ACTION` composite FK without validating the two checks/FK immediately. `011` validates them before setting final `NOT NULL` flags on delivery and wicket positions. The existing `uq_deliveries_position` index supports the FK; there is no extra delivery index. `009` and `010` use explicit bounded transactions; `011` has three separately committed stages. Reruns are intended to be idempotent. A failed stage rolls back its transaction; after inspecting the reported data/catalog conflict, rerun that stage without dropping historical data or constraints. If a severe local rehearsal issue requires restoration, verify a *new absent local database name*, restore the checked backup there, and compare row counts/checksums. Never overwrite acceptance, clone, or historical rehearsal.
+
+The backfill locks `matches`, `deliveries`, `wickets`, `wicket_fielders`, `match_squads`, `players` in that fixed order with `SHARE ROW EXCLUSIVE`, and a 10-second lock timeout. It checks all raw files and every existing delivery, wicket, registry ID, and fielder relationship before updating only missing identities in one transaction. `010` takes `ACCESS EXCLUSIVE` on deliveries then wickets; `011` validates before final short `ACCESS EXCLUSIVE` `SET NOT NULL` operations. Local stage wall times and relation growth must be measured on the actual target; do not extrapolate them to production Neon. A raw source revision after the approved manifest dry-run aborts `--apply`; a new raw revision requires a fresh review and dry-run.
+
+Before eventual production rollout, obtain explicit approval, verify the production baseline/schema and raw file revision, measure storage headroom and lock contention, take a fresh production backup, coordinate all writers to supply exact identities, apply the migrations in order, run all independent verifiers, and deploy identity-aware backend readers only after `011` succeeds. The old backend's future write behavior under the final constraints is unverified; rollback must be planned as a coordinated database/application restore, never an automatic destructive down migration.

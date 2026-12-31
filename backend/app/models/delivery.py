@@ -29,6 +29,7 @@ class Delivery(Base):
             "total_runs = batter_runs + extras_runs",
             name="deliveries_total_runs_sum_check",
         ),
+        CheckConstraint("delivery_seq IS NOT NULL AND delivery_seq > 0", name="deliveries_delivery_seq_required"),
         Index("idx_deliveries_batter", "batter"),
         Index("idx_deliveries_bowler", "bowler"),
         Index("idx_deliveries_match_id", "match_id"),
@@ -81,4 +82,4 @@ class Delivery(Base):
 
     non_boundary = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 
-    delivery_seq = Column(Integer, nullable=True)
+    delivery_seq = Column(Integer, nullable=False)

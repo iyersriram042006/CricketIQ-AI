@@ -215,7 +215,6 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
         params["season"] = season
 
     # Compute exact delivery ordinal within each over for powerplay assignment.
-    # For wickets, deduplicate with DISTINCT ON (wicket_id) so repeated ball_number labels never double-count.
     rows = db.execute(
         text(f"""
             WITH player_innings AS (
@@ -273,7 +272,7 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
                 GROUP BY phase
             ),
             wkt_resolved AS (
-                SELECT DISTINCT ON (w.wicket_id)
+                SELECT
                     w.wicket_id,
                     w.match_id,
                     w.innings_number,
@@ -287,18 +286,7 @@ def get_batting_phases(db: Session, player_id: str, *, season: str | None = None
                 JOIN del_pos dp
                   ON dp.match_id = w.match_id
                  AND dp.innings_number = w.innings_number
-                 AND dp.over_number = w.over_number
-                 AND dp.ball_number = w.ball_number
-                 AND (dp.batter = w.batter_out OR dp.non_striker = w.batter_out)
-                 AND dp.bowler = w.bowler
-                ORDER BY
-                    w.wicket_id,
-                    CASE
-                        WHEN w.kind_of_wicket IN ('stumped', 'hit wicket', 'run out') THEN 0
-                        WHEN dp.wides = 0 THEN 0
-                        ELSE 1
-                    END ASC,
-                    dp.delivery_seq DESC
+                 AND dp.delivery_seq = w.delivery_seq
             ),
             bat_wkt AS (
                 SELECT phase, COUNT(*)::int AS dismissals
@@ -424,7 +412,7 @@ def get_bowling_phases(db: Session, player_id: str, *, season: str | None = None
                 GROUP BY phase
             ),
             wkt_resolved AS (
-                SELECT DISTINCT ON (w.wicket_id)
+                SELECT
                     w.wicket_id,
                     dp.phase
                 FROM player_innings pi
@@ -436,18 +424,7 @@ def get_bowling_phases(db: Session, player_id: str, *, season: str | None = None
                 JOIN del_pos dp
                   ON dp.match_id = w.match_id
                  AND dp.innings_number = w.innings_number
-                 AND dp.over_number = w.over_number
-                 AND dp.ball_number = w.ball_number
-                 AND (dp.batter = w.batter_out OR dp.non_striker = w.batter_out)
-                 AND dp.bowler = w.bowler
-                ORDER BY
-                    w.wicket_id,
-                    CASE
-                        WHEN w.kind_of_wicket IN ('stumped', 'hit wicket') THEN 0
-                        WHEN dp.wides = 0 THEN 0
-                        ELSE 1
-                    END ASC,
-                    dp.delivery_seq DESC
+                 AND dp.delivery_seq = w.delivery_seq
             ),
             bowl_wkt AS (
                 SELECT phase, COUNT(*)::int AS wickets

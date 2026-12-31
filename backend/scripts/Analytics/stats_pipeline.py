@@ -145,6 +145,83 @@ LEFT JOIN bat b ON b.match_id = p.match_id AND b.name = p.name
 LEFT JOIN dis d ON d.match_id = p.match_id AND d.name = p.name
 """
 
+# The post-011 path uses the stored one-based event position. The historical
+# post-006/pre-009 build remains available for the production migration order.
+_HISTORICAL_LABEL_CTE = """label_first_seq AS (
+    SELECT match_id, innings_number, over_number, ball_number, MIN(delivery_seq) AS delivery_seq
+    FROM reg
+    GROUP BY match_id, innings_number, over_number, ball_number
+),
+"""
+_HISTORICAL_LABEL_JOIN = """    LEFT JOIN label_first_seq l
+      ON l.match_id = w.match_id
+     AND l.innings_number = w.innings_number
+     AND l.over_number = w.over_number
+     AND l.ball_number = w.ball_number
+"""
+assert MATCH_SQL.count(_HISTORICAL_LABEL_CTE) == 1
+assert MATCH_SQL.count(_HISTORICAL_LABEL_JOIN) == 1
+MATCH_SQL_ENFORCED = (
+    MATCH_SQL.replace(_HISTORICAL_LABEL_CTE, "")
+    .replace(_HISTORICAL_LABEL_JOIN, "")
+    .replace("COALESCE(l.delivery_seq, 2147483647) AS delivery_seq", "w.delivery_seq AS delivery_seq")
+)
+
+
+def _match_sql_for_schema(cur):
+    """Accept only the verified historical or fully enforced identity stage."""
+    cur.execute(
+        "SELECT attname, format_type(atttypid, atttypmod), attnotnull, atthasdef FROM pg_attribute "
+        "WHERE attrelid = 'public.wickets'::regclass AND NOT attisdropped "
+        "AND attname IN ('delivery_seq', 'wicket_event_seq')"
+    )
+    columns = {name: (type_name, not_null, has_default)
+               for name, type_name, not_null, has_default in cur.fetchall()}
+    if not columns:
+        return MATCH_SQL
+    if columns != {
+        'delivery_seq': ('integer', True, False),
+        'wicket_event_seq': ('smallint', True, False),
+    }:
+        raise ReconciliationError("Wicket identity schema is partially applied; complete migrations 009-011")
+    cur.execute(
+        "SELECT conname, contype, convalidated, pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conrelid = 'public.wickets'::regclass "
+        "AND conname IN ('wickets_event_identity_check', 'wickets_event_identity_key', "
+        "'wickets_delivery_position_fkey')"
+    )
+    if {name: (type_code, validated, definition)
+        for name, type_code, validated, definition in cur.fetchall()} != {
+        'wickets_event_identity_check': (
+            'c', True,
+            'CHECK (((delivery_seq IS NOT NULL) AND (wicket_event_seq IS NOT NULL) '
+            'AND (delivery_seq > 0) AND (wicket_event_seq > 0)))',
+        ),
+        'wickets_event_identity_key': (
+            'u', True, 'UNIQUE (match_id, innings_number, delivery_seq, wicket_event_seq)',
+        ),
+        'wickets_delivery_position_fkey': (
+            'f', True,
+            'FOREIGN KEY (match_id, innings_number, delivery_seq) '
+            'REFERENCES deliveries(match_id, innings_number, delivery_seq)',
+        ),
+    }:
+        raise ReconciliationError("Wicket identity constraints are not fully validated")
+    cur.execute(
+        "SELECT a.attnotnull FROM pg_attribute a WHERE a.attrelid='public.deliveries'::regclass "
+        "AND a.attname='delivery_seq' AND NOT a.attisdropped"
+    )
+    if cur.fetchone() != (True,):
+        raise ReconciliationError("Delivery sequence is not enforced NOT NULL")
+    cur.execute(
+        "SELECT convalidated, pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conrelid='public.deliveries'::regclass "
+        "AND conname='deliveries_delivery_seq_required' AND contype='c'"
+    )
+    if cur.fetchone() != (True, 'CHECK (((delivery_seq IS NOT NULL) AND (delivery_seq > 0)))'):
+        raise ReconciliationError("Delivery sequence positive check is not fully validated")
+    return MATCH_SQL_ENFORCED
+
 CAREER_SQL = """
 CREATE TEMP TABLE new_career ON COMMIT DROP AS
 WITH app AS (
@@ -698,7 +775,7 @@ def rebuild(cur):
     cur.execute(ZERO_RUN_MISCOUNTED_SQL)
     zero_run_miscounted_overs = cur.fetchall()
 
-    cur.execute(MATCH_SQL)
+    cur.execute(_match_sql_for_schema(cur))
     cur.execute(CAREER_SQL)
     cur.execute(BOWLING_MATCH_SQL)
     cur.execute(BOWLING_CAREER_SQL)

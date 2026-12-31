@@ -25,6 +25,7 @@ from db_safety import (  # noqa: E402
     url_for_database,
     validate_disposable_url,
 )
+from backfill_wicket_identity_from_raw import backfill as backfill_wicket_identity  # noqa: E402
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
 try:
@@ -113,6 +114,15 @@ MIGRATION_005 = BACKEND / "migrations/005_indexes.sql"
 MIGRATION_006 = BACKEND / "migrations/006_phase3_schema_expand.sql"
 MIGRATION_007 = BACKEND / "migrations/007_phase3_validate_and_aggregates.sql"
 MIGRATION_008 = BACKEND / "migrations/008_phase3_indexes.sql"
+MIGRATION_009 = BACKEND / "migrations/009_wicket_identity_expand.sql"
+MIGRATION_010 = BACKEND / "migrations/010_wicket_identity_constraints.sql"
+MIGRATION_011 = BACKEND / "migrations/011_wicket_identity_validate.sql"
+
+WICKET_CSV_HEADERS = [
+    "Match ID", "Innings Number", "Batting Team", "Over", "Ball Number",
+    "Batter Out", "Bowler", "Fielder", "Kind of Wicket",
+    "Delivery Sequence", "Wicket Event Sequence",
+]
 
 
 def create_baseline(cur):
@@ -120,12 +130,25 @@ def create_baseline(cur):
     cur.execute("SET search_path TO public")
 
 
+def insert_synthetic_delivery_for_wicket(cur, match_id, innings_number, team, over, ball, batter, bowler):
+    """Give a synthetic wicket a real referenced delivery in final-schema tests."""
+    sequence = over * 10 + ball
+    cur.execute(
+        "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
+        "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, "
+        "noballs, byes, legbyes, penalty, non_boundary, delivery_seq) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,0,0,0,0,0,0,0,0,FALSE,%s)",
+        (match_id, innings_number, team, over, ball, batter, batter, bowler, sequence),
+    )
+    return sequence
+
+
 def _validate_csv_header(csv_name, header, expected_count):
-    if len(header) != expected_count:
+    expected = WICKET_CSV_HEADERS if csv_name == "wickets" else None
+    if len(header) != (len(expected) if expected else expected_count) or (expected and header != expected):
         raise ValueError(
-            f"Stale or incompatible {csv_name}.csv schema: expected {expected_count} columns, "
-            f"got {len(header)} ({header!r}). Re-run backend/scripts/Extraction/extract_{csv_name}.py "
-            f"to regenerate Phase 3 CSV files."
+            f"Stale or incompatible {csv_name}.csv schema: got {header!r}. "
+            f"Re-run backend/scripts/Extraction/extract_{csv_name}.py to regenerate CSV files."
         )
 
 
@@ -146,8 +169,8 @@ def _csv_val(col, raw_val):
     return raw_val
 
 
-def build_database(url, project):
-    """Baseline schema -> 001-006 -> CSV load -> backfills -> 007-008 -> statistics."""
+def build_database(url, project, *, final_identity=True):
+    """Build the historical post-008 stage, then optionally enforce 009-011."""
     from backfill_from_raw import backfill
     from backfill_phase3_from_raw import backfill_phase3
     from stats_pipeline import rebuild
@@ -165,7 +188,11 @@ def build_database(url, project):
                 header = next(reader, [])
                 _validate_csv_header(csv_name, header, len(col_names))
                 for row in reader:
-                    values = [_csv_val(c, v) for c, v in zip(col_names, row)]
+                    if len(row) != len(header):
+                        raise ValueError(f"Malformed {csv_name}.csv row; re-run extraction")
+                    # The historical pre-009 load retains the original columns.
+                    # Exact event identities are populated after 009 from raw JSON.
+                    values = [_csv_val(c, v) for c, v in zip(col_names, row[:len(col_names)])]
                     marks = ",".join(["%s"] * len(values))
                     cur.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", values)
         cur.execute("SELECT team_1 FROM matches UNION SELECT team_2 FROM matches ORDER BY 1")
@@ -185,6 +212,28 @@ def build_database(url, project):
     with conn.cursor() as cur:
         cur.execute(MIGRATION_007.read_text())
         cur.execute(MIGRATION_008.read_text())
+    if not final_identity:
+        conn.autocommit = False
+        with conn.cursor() as cur:
+            rebuild(cur)
+        conn.commit()
+        conn.close()
+        return url
+
+    with conn.cursor() as cur:
+        cur.execute(MIGRATION_009.read_text())
+
+    conn.autocommit = False
+    with conn.cursor() as cur:
+        backfill_wicket_identity(cur, project / "data" / "raw")
+    conn.commit()
+
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        cur.execute(MIGRATION_010.read_text())
+        # 011 contains three explicitly committed stages and must be sent as
+        # separate statements under autocommit (psycopg2 accepts the whole script).
+        cur.execute(MIGRATION_011.read_text())
 
     conn.autocommit = False
     with conn.cursor() as cur:

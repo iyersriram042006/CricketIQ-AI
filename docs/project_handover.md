@@ -11,7 +11,8 @@ Next coding agent: Codex
 - Analytics foundation checkpoint: 5d35f19
 - Production main baseline: 2cfae3d
 - Production backend baseline: 4aa4a0b
-- Backend tests: 535 passed, 1 existing warning.
+- Pre-3G.2B accepted backend baseline: 557 passed, 1 existing warning at HEAD `4833351`.
+- Step 3G.2B local verification: 566 passed, 1 existing warning (uncommitted worktree).
 - API endpoints: 78 (47 legacy + 31 advanced).
 - Existing .DS_Store modifications must be preserved.
 - Phase 3 changes have not been pushed or deployed.
@@ -44,7 +45,9 @@ Do not start later phases without explicit approval.
 - 3D: Advanced bowling APIs — Complete.
 - 3E: Advanced fielding APIs — Complete.
 - 3F: Matchups, phases, form and consistency — Conditionally accepted.
-- 3G: Backend correctness, regression and performance — NEXT.
+- 3G.1 and 3G.2A: Independent correctness audit and exact wicket identity design — Complete.
+- 3G.2B: Exact wicket event identity implementation and local full-data rehearsal — In review; no production rollout.
+- 3G.3: Await explicit instructions.
 - 3H: Advanced player profile design and implementation — Pending.
 - 3I: Frontend regression and accessibility — Pending.
 - 3J: Controlled production rollout — Pending.
@@ -83,6 +86,7 @@ Database roles:
 - cricketiq_phase3_test: disposable synthetic regression database.
 - cricketiq_phase3_acceptance: full-data read-only acceptance database.
 - cricketiq_phase3_clone: preserved full-data clone.
+- cricketiq_wicket_identity_rehearsal_3g2b: authorized full-data local migration rehearsal, never a destructive pytest target.
 - cricketiq_rehearsal_test: preserved pre-Phase-3 rehearsal database.
 
 Never access production or run destructive tests against preserved
@@ -175,14 +179,18 @@ MS Dhoni:
 - Run-out involvements: 53.
 - Combined fielding involvements: 258.
 
-## Step 3G — Outstanding Work
+## Step 3G.2B Local Rehearsal
+
+The approved local rehearsal was restored from a read-only acceptance backup, then migrated with `009` → exact raw backfill → `010` → `011`. The historical 14,705 wicket IDs and 11,266 fielder relationships were retained, and exact event identities were independently reconciled against all 1,243 raw files. All 527 formerly ambiguous wicket-to-delivery candidate joins now use persisted exact delivery positions in phase analytics. The six aggregate projections and the OpenAPI contract were unchanged before the optional committed rehearsal rebuild. See the runbook for backup, commands, recovery, and remaining rollout limits.
+
+No incremental production importer or production migration has been performed. Phase 3 frontend work remains pending.
+
+## Step 3G — Remaining Work
 
 Perform a comprehensive backend acceptance review.
 
 Priority correctness checks:
-- Exact delivery identity and repeated ball labels.
-- Non-striker run-out attribution.
-- Wicket deduplication and ambiguous wicket-delivery joins.
+- Recheck exact wicket identity and non-striker attribution during eventual production rollout.
 - Reciprocal batter-bowler matchup metrics.
 - Phase eligibility and powerplay boundary classification.
 - Shortened innings and miscounted overs.

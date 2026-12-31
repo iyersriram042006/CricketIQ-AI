@@ -204,6 +204,7 @@ def _cleanup_synthetic(conn, match_ids):
     with conn.cursor() as cur:
         cur.execute("DELETE FROM wicket_fielders WHERE fielder_id = 'bw_sub'")
         cur.execute("DELETE FROM wickets WHERE match_id = ANY(%s)", (match_ids,))
+        cur.execute("DELETE FROM deliveries WHERE match_id = ANY(%s)", (match_ids,))
         cur.execute("DELETE FROM player_bowling_match_stats WHERE match_id = ANY(%s)", (match_ids,))
         cur.execute(
             "DELETE FROM player_bowling_career_stats WHERE player_id IN "
@@ -372,12 +373,15 @@ def synthetic_bowling(database):
                 # 996004 Super Over wicket must be excluded
                 (9960018, 996004, 3, "Modern Hawks", 0, 1, "B1", "Star Bowler", None, "bowled"),
             ]
+            from conftest import insert_synthetic_delivery_for_wicket
+            for row in wicket_rows:
+                insert_synthetic_delivery_for_wicket(cur, row[1], row[2], row[3], row[4], row[5], row[6], row[7])
             cur.executemany(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, fielder, kind_of_wicket) VALUES "
-                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                wicket_rows,
+                "batter_out, bowler, fielder, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
+                [(*row, row[4] * 10 + row[5]) for row in wicket_rows],
             )
             # Substitute-only fielder (not in match_squads)
             cur.execute(

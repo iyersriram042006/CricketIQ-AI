@@ -129,6 +129,7 @@ def _cleanup_synthetic(conn, match_ids):
     with conn.cursor() as cur:
         cur.execute("DELETE FROM wicket_fielders WHERE fielder_id = 'ba_sub'")
         cur.execute("DELETE FROM wickets WHERE match_id = ANY(%s)", (match_ids,))
+        cur.execute("DELETE FROM deliveries WHERE match_id = ANY(%s)", (match_ids,))
         cur.execute("DELETE FROM player_match_stats WHERE match_id = ANY(%s)", (match_ids,))
         cur.execute(
             "DELETE FROM player_career_stats WHERE player_id IN "
@@ -228,11 +229,13 @@ def synthetic_batting(database):
                 "(995004, 'Modern Lions', 'ba_star', 'Star Batter')"
             )
             # Substitute-only fielder (not in match_squads!)
+            from conftest import insert_synthetic_delivery_for_wicket
+            insert_synthetic_delivery_for_wicket(cur, 995004, 2, "Modern Tigers", 1, 1, "Someone", "Bowler")
             cur.execute(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, fielder, kind_of_wicket) VALUES "
-                "(9950001, 995004, 2, 'Modern Tigers', 1, 1, 'Someone', 'Bowler', 'Sub Fielder', 'caught')"
+                "batter_out, bowler, fielder, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(9950001, 995004, 2, 'Modern Tigers', 1, 1, 'Someone', 'Bowler', 'Sub Fielder', 'caught', 11, 1)"
             )
             cur.execute(
                 "INSERT INTO wicket_fielders (wicket_id, fielder_seq, fielder_id, fielder_name, is_substitute) VALUES "

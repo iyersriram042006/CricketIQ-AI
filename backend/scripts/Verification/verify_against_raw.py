@@ -12,7 +12,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-URL = os.environ["VERIFY_DATABASE_URL"]
+from local_readonly import connect_readonly, verified_readonly_url
+
+URL = verified_readonly_url()
 os.environ["DATABASE_URL"] = URL
 sys.path.insert(0, str(ROOT / "backend"))
 
@@ -60,16 +62,7 @@ def ref_close(a, b):
 
 
 raw = {int(Path(f).stem): load_raw_lossless(f) for f in glob.glob(str(ROOT / "data/raw/*.json"))}
-conn = psycopg2.connect(
-    URL,
-    connect_timeout=30,
-    keepalives=1,
-    keepalives_idle=30,
-    keepalives_interval=10,
-    keepalives_count=3,
-    options="-c statement_timeout=600000",
-)
-conn.set_session(readonly=True)
+conn = connect_readonly(URL)
 cur = conn.cursor()
 
 
@@ -83,16 +76,7 @@ def q(sql, *args):
             conn.close()
         except Exception:
             pass
-        conn = psycopg2.connect(
-            URL,
-            connect_timeout=30,
-            keepalives=1,
-            keepalives_idle=30,
-            keepalives_interval=10,
-            keepalives_count=3,
-            options="-c statement_timeout=600000",
-        )
-        conn.set_session(readonly=True)
+        conn = connect_readonly(URL)
         cur = conn.cursor()
         cur.execute(sql, args)
         return cur.fetchall()

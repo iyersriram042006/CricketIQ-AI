@@ -55,6 +55,7 @@ Database roles:
 - cricketiq_phase3_acceptance: full-data read-only verification.
 - cricketiq_phase3_clone: preserved full-data development clone.
 - cricketiq_rehearsal_test: preserved historical rehearsal database.
+- cricketiq_wicket_identity_rehearsal_3g2b: authorized full-data local wicket identity rehearsal; never a destructive pytest target.
 
 Never run destructive tests against acceptance, clone or rehearsal databases.
 Never assume a database is disposable solely because its name ends in _test.
@@ -67,6 +68,7 @@ Follow docs/statistics_definitions.md.
 - Distinguish legal balls, deliveries and batting balls faced.
 - Preserve approved batting and bowling calculation conventions.
 - Never join deliveries using ambiguous repeated ball labels.
+- Join wicket events to deliveries by `(match_id, innings_number, delivery_seq)` and retain the one-based `wicket_event_seq` within a delivery. Preserve `wicket_id` and its fielder relationships.
 - Preserve canonical player IDs and team/venue aliases.
 - Calculate aggregate ratios from summed numerators and denominators.
 - Undefined ratios must return null, not fabricated zeros.

@@ -253,8 +253,10 @@ def test_retired_not_out_excluded_from_api_dismissal_and_bowler_queries(database
                 text(
                     "INSERT INTO wickets "
                     "(match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter_out, bowler, kind_of_wicket) "
-                    "VALUES (1, 1, 'Reds', 0, 2, 'Bravo', 'Xavier', 'retired not out')"
+                    "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) "
+                    "SELECT 1, 1, 'Reds', 0, 2, 'Bravo', 'Xavier', 'retired not out', "
+                    "d.delivery_seq, 2 FROM deliveries d WHERE d.match_id=1 "
+                    "AND d.innings_number=1 AND d.over_number=0 AND d.ball_number=2 LIMIT 1"
                 )
             )
             db.flush()

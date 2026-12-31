@@ -19,6 +19,9 @@ from conftest import (
     MIGRATION_006,
     MIGRATION_007,
     MIGRATION_008,
+    MIGRATION_009,
+    MIGRATION_010,
+    MIGRATION_011,
     create_baseline,
     recreate,
 )
@@ -30,11 +33,12 @@ for folder in ("scripts", "scripts/Analytics", "scripts/Extraction", "scripts/Mi
 
 import stats_pipeline  # noqa: E402
 from backfill_phase3_from_raw import backfill_phase3  # noqa: E402
+from backfill_wicket_identity_from_raw import backfill as backfill_wicket_identity  # noqa: E402
 from extract_deliveries import extract_deliveries  # noqa: E402
 from extract_extras_breakdown import extract_extras_breakdown  # noqa: E402
 from extract_matches import extract_matches  # noqa: E402
 from extract_players import extract_players  # noqa: E402
-from extract_wickets import extract_wickets  # noqa: E402
+from extract_wickets import FIELDER_HEADERS, WICKET_HEADERS, extract_wickets  # noqa: E402
 
 
 def _ball(label, batter, non_striker, bowler, runs=0, extras=None, wickets=None, non_boundary=False):
@@ -140,7 +144,10 @@ def _load_synthetic_csv_and_backfill(url, raw_dir, csv_dir, matches_map):
 
         wkt_id_map = {}
         with (csv_dir / "wickets.csv").open(newline="") as fh:
-            for r in csv.DictReader(fh):
+            reader = csv.DictReader(fh)
+            if reader.fieldnames != WICKET_HEADERS:
+                raise ValueError("Stale wickets.csv headers; re-run extract_wickets.py")
+            for r in reader:
                 cur.execute(
                     "INSERT INTO wickets (match_id, innings_number, batting_team, over_number, ball_number, "
                     "batter_out, bowler, fielder, kind_of_wicket) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING wicket_id",
@@ -150,8 +157,9 @@ def _load_synthetic_csv_and_backfill(url, raw_dir, csv_dir, matches_map):
                     ),
                 )
                 wid = cur.fetchone()[0]
-                key = (r["Match ID"], r["Innings Number"], r["Over"], r["Ball Number"],
-                       r["Batter Out"], r["Bowler"], r["Kind of Wicket"])
+                key = (r["Match ID"], r["Innings Number"], r["Delivery Sequence"], r["Wicket Event Sequence"])
+                if key in wkt_id_map:
+                    raise ValueError(f"Duplicate wicket event identity {key}")
                 wkt_id_map[key] = wid
 
         # Direct CSV load test for match_innings.csv and wicket_fielders.csv!
@@ -173,9 +181,11 @@ def _load_synthetic_csv_and_backfill(url, raw_dir, csv_dir, matches_map):
                 )
 
         with (csv_dir / "wicket_fielders.csv").open(newline="") as fh:
-            for r in csv.DictReader(fh):
-                key = (r["Match ID"], r["Innings Number"], r["Over"], r["Ball Number"],
-                       r["Batter Out"], r["Bowler"], r["Kind of Wicket"])
+            reader = csv.DictReader(fh)
+            if reader.fieldnames != FIELDER_HEADERS:
+                raise ValueError("Stale wicket_fielders.csv headers; re-run extract_wickets.py")
+            for r in reader:
+                key = (r["Match ID"], r["Innings Number"], r["Delivery Sequence"], r["Wicket Event Sequence"])
                 cur.execute(
                     "INSERT INTO wicket_fielders (wicket_id, fielder_seq, fielder_id, fielder_name, is_substitute) "
                     "VALUES (%s,%s,%s,%s,%s)",
@@ -196,6 +206,15 @@ def _load_synthetic_csv_and_backfill(url, raw_dir, csv_dir, matches_map):
     with conn.cursor() as cur:
         cur.execute(MIGRATION_007.read_text())
         cur.execute(MIGRATION_008.read_text())
+        cur.execute(MIGRATION_009.read_text())
+    conn.autocommit = False
+    with conn.cursor() as cur:
+        backfill_wicket_identity(cur, raw_dir)
+    conn.commit()
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        cur.execute(MIGRATION_010.read_text())
+        cur.execute(MIGRATION_011.read_text())
     conn.close()
 
 

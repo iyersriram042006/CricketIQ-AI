@@ -142,7 +142,7 @@ def scorecard(
         LEFT JOIN squad_ids out_s ON out_s.player_name = w.batter_out
         LEFT JOIN squad_ids bowl_s ON bowl_s.player_name = w.bowler
         WHERE w.match_id = :id
-        ORDER BY w.innings_number, w.wicket_id
+        ORDER BY w.innings_number, w.delivery_seq, w.wicket_event_seq
     """)
 
     return {"match": match[0], "innings": innings, "batting": batting, "wickets": wickets}

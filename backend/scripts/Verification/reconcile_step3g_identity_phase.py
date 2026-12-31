@@ -1,6 +1,6 @@
 """Independently reconcile raw innings, phase positions, and wicket identity.
 
-Run with an explicit local VERIFY_DATABASE_URL pointing to cricketiq_phase3_acceptance.
+Run with an explicit authorized local VERIFY_DATABASE_URL.
 No production calculation helper is imported. Database and API access are read-only.
 """
 
@@ -40,14 +40,26 @@ with conn.cursor(cursor_factory=RealDictCursor) as cur:
     delivery_counts = dict(cur.fetchone())
     cur.execute('SELECT player_id FROM match_squads UNION SELECT fielder_id FROM wicket_fielders ORDER BY 1')
     eligible_ids = [r['player_id'] for r in cur.fetchall()]
-    cur.execute('''SELECT w.wicket_id, w.match_id, w.innings_number, w.over_number, w.ball_number, w.batter_out, w.bowler, w.kind_of_wicket, d.delivery_seq, d.batter, d.non_striker, d.wides, d.noballs
-                   FROM wickets w LEFT JOIN deliveries d ON d.match_id=w.match_id AND d.innings_number=w.innings_number AND d.over_number=w.over_number AND d.ball_number=w.ball_number AND d.bowler=w.bowler AND (d.batter=w.batter_out OR d.non_striker=w.batter_out)
-                   ORDER BY w.wicket_id, d.delivery_seq''')
-    candidate_rows = [dict(r) for r in cur.fetchall()]
+    cur.execute('''SELECT w.wicket_id, w.match_id, w.innings_number, w.over_number, w.ball_number,
+                          w.batter_out, w.bowler, w.kind_of_wicket, w.batting_team,
+                          w.delivery_seq, w.wicket_event_seq, d.delivery_id,
+                          d.over_number AS d_over, d.ball_number AS d_ball,
+                          d.bowler AS d_bowler, d.batting_team AS d_team,
+                          d.batter, d.non_striker
+                   FROM wickets w LEFT JOIN deliveries d
+                     ON d.match_id=w.match_id AND d.innings_number=w.innings_number
+                    AND d.delivery_seq=w.delivery_seq
+                   ORDER BY w.wicket_id''')
+    stored_wickets = [dict(r) for r in cur.fetchall()]
+    cur.execute('''SELECT wf.wicket_id, wf.fielder_seq, wf.fielder_id,
+                          wf.fielder_name, wf.is_substitute
+                   FROM wicket_fielders wf ORDER BY wf.wicket_id, wf.fielder_seq''')
+    stored_fielders = [dict(r) for r in cur.fetchall()]
 
 stats = collections.Counter()
 issues = collections.defaultdict(list)
 raw_wickets = collections.defaultdict(list)
+raw_fielders = {}
 phase_by_seq = {}
 meta_seen = set()
 pp_ambiguous = []
@@ -86,11 +98,22 @@ for path in sorted(args.raw_dir.glob('*.json')):
                 legal_count += legal
                 label = int(str(delivery['actual_delivery']).split('.')[1]) if 'actual_delivery' in delivery else before + 1
                 label_totals[(match_id, inn_num, over['over'], label)] += 1
-                for wicket in delivery.get('wickets', []):
+                for event_seq, wicket in enumerate(delivery.get('wickets', []), 1):
                     if wicket['kind'] not in NON_OUT:
                         outs += 1
-                    wk = (match_id, inn_num, over['over'], label, wicket['player_out'], delivery['bowler'], wicket['kind'])
-                    raw_wickets[wk].append(sequence)
+                    wk = (match_id, inn_num, sequence, event_seq)
+                    raw_wickets[wk].append((over['over'], label, wicket['player_out'],
+                                           delivery['bowler'], wicket['kind'], inn['team']))
+                    registry = info['registry']['people']
+                    if wicket['player_out'] not in registry or delivery['bowler'] not in registry:
+                        issues['raw_unregistered_player'].append(wk)
+                    raw_fielders[wk] = []
+                    for fielder_seq, fielder in enumerate(wicket.get('fielders', []), 1):
+                        fielder_id = registry.get(fielder['name'])
+                        if fielder_id is None:
+                            issues['raw_unregistered_fielder'].append((wk, fielder_seq))
+                        raw_fielders[wk].append((fielder_seq, fielder_id, fielder['name'],
+                                                bool(fielder.get('substitute', False))))
                     events.append((sequence, over['over'], ordinal, wicket, delivery))
                 events.append((sequence, over['over'], ordinal, None, delivery))
                 if legal:
@@ -167,41 +190,57 @@ for path in sorted(args.raw_dir.glob('*.json')):
 
 for key in sorted(set(db_meta) - meta_seen):
     issues['extra_meta'].append(key)
-for key, seqs in raw_wickets.items():
-    if len(seqs) > 1:
-        issues['duplicate_raw_wicket_key'].append((key, seqs))
+for key, events in raw_wickets.items():
+    if len(events) != 1:
+        issues['duplicate_raw_event_identity'].append((key, events))
 
-cand = collections.defaultdict(list)
-for row in candidate_rows:
-    cand[row['wicket_id']].append(row)
-for wicket_id, rows in cand.items():
-    row = rows[0]
-    key = (row['match_id'], row['innings_number'], row['over_number'], row['ball_number'], row['batter_out'], row['bowler'], row['kind_of_wicket'])
-    seqs = raw_wickets.get(key, [])
-    if not seqs:
-        issues['wicket_missing_raw'].append((wicket_id, key))
+by_id = {}
+by_identity = {}
+for row in stored_wickets:
+    wid = row['wicket_id']
+    key = (row['match_id'], row['innings_number'], row['delivery_seq'], row['wicket_event_seq'])
+    if wid in by_id:
+        issues['duplicate_wicket_id'].append(wid)
+    if key in by_identity:
+        issues['duplicate_stored_event_identity'].append((key, wid))
+    by_id[wid] = row
+    by_identity[key] = wid
+    if row['delivery_id'] is None:
+        issues['orphan_exact_delivery'].append((wid, key))
+    elif (row['d_over'], row['d_ball'], row['d_bowler'], row['d_team']) != (
+        row['over_number'], row['ball_number'], row['bowler'], row['batting_team']
+    ):
+        issues['conflicting_delivery_description'].append((wid, key))
+
+for key in raw_wickets.keys() - by_identity.keys():
+    issues['missing_stored_wicket'].append(key)
+for key in by_identity.keys() - raw_wickets.keys():
+    issues['extra_stored_wicket'].append(key)
+for key in raw_wickets.keys() & by_identity.keys():
+    if len(raw_wickets[key]) != 1:
         continue
-    if len(seqs) != 1:
-        continue
-    expected_seq = seqs[0]
-    valid = [r for r in rows if r['delivery_seq'] is not None]
-    if not valid:
-        issues['wicket_no_join_candidate'].append((wicket_id, key, expected_seq))
-        continue
-    stats['wickets_exact_raw_key'] += 1
-    if len(valid) > 1:
-        stats['wickets_multiple_join_candidates'] += 1
-    if row['kind_of_wicket'] in {'stumped', 'hit wicket', 'run out'}:
-        rank = lambda r: (0, -r['delivery_seq'])
-    else:
-        rank = lambda r: (0 if r['wides'] == 0 else 1, -r['delivery_seq'])
-    chosen = min(valid, key=rank)
-    if chosen['delivery_seq'] != expected_seq:
-        issues['wrong_delivery_seq'].append((wicket_id, key, expected_seq, chosen['delivery_seq'], [r['delivery_seq'] for r in valid]))
-    expected_phase = phase_by_seq.get((row['match_id'], row['innings_number'], expected_seq))
-    chosen_phase = phase_by_seq.get((row['match_id'], row['innings_number'], chosen['delivery_seq']))
-    if expected_phase is not None and chosen_phase != expected_phase:
-        issues['wrong_phase'].append((wicket_id, key, expected_seq, chosen['delivery_seq'], expected_phase, chosen_phase))
+    row = by_id[by_identity[key]]
+    if (row['over_number'], row['ball_number'], row['batter_out'],
+        row['bowler'], row['kind_of_wicket'], row['batting_team']) != raw_wickets[key][0]:
+        issues['conflicting_wicket_description'].append((key, row['wicket_id']))
+    if row['delivery_id'] is not None and row['batter_out'] not in (row['batter'], row['non_striker']):
+        # Timed-out and retirement events can name a batter not at the crease.
+        if row['kind_of_wicket'] not in {'timed out', 'retired hurt', 'retired out', 'retired not out'}:
+            issues['unrelated_batter_out'].append((key, row['wicket_id']))
+    stats['wickets_exact_raw_identity'] += 1
+
+fielders_by_wid = collections.defaultdict(list)
+for row in stored_fielders:
+    fielders_by_wid[row['wicket_id']].append((row['fielder_seq'], row['fielder_id'],
+                                            row['fielder_name'], row['is_substitute']))
+    if row['wicket_id'] not in by_id:
+        issues['orphan_fielder'].append((row['wicket_id'], row['fielder_seq']))
+for key in raw_wickets.keys() & by_identity.keys():
+    actual = fielders_by_wid.get(by_identity[key], [])
+    expected = raw_fielders[key]
+    if actual != expected:
+        issues['fielder_event_association'].append((key, actual, expected))
+    stats['fielders_verified'] += len(expected)
 
 print('RAW_COUNTS', dict(stats))
 print('DATABASE_MATCH_COUNT', db_match_count)
@@ -210,7 +249,7 @@ print('REPEATED_LABEL_GROUPS', sum(v > 1 for v in label_totals.values()))
 print('REPEATED_LABEL_DELIVERIES', sum(v for v in label_totals.values() if v > 1))
 print('POWERPLAY_AMBIGUOUS_INFERENCES', pp_ambiguous)
 print('INDEPENDENT_PHASE_TOTALS', dict(sorted(phase_totals.items())))
-print('DB_WICKET_ROWS', len(cand))
+print('DB_WICKET_ROWS', len(stored_wickets))
 conn.close()
 
 if stats['files'] != db_match_count:
@@ -239,37 +278,12 @@ if api_phase_totals != phase_totals:
     issues['phase_api_totals'].append((dict(api_phase_totals), dict(phase_totals)))
 print('API_PHASE_TOTALS', dict(sorted(api_phase_totals.items())))
 print('API_PLAYERS_CHECKED', len(eligible_ids))
-multikinds = collections.Counter()
-crossphase = []
-non_striker = []
-for wicket_id, rows in cand.items():
-    valid = [r for r in rows if r['delivery_seq'] is not None]
-    if not valid:
-        continue
-    r = rows[0]
-    key = (r['match_id'], r['innings_number'], r['over_number'], r['ball_number'], r['batter_out'], r['bowler'], r['kind_of_wicket'])
-    expected = raw_wickets.get(key, [])
-    if len(expected) != 1:
-        continue
-    if len(valid) > 1:
-        multikinds[r['kind_of_wicket']] += 1
-        phases = {phase_by_seq.get((r['match_id'], r['innings_number'], x['delivery_seq'])) for x in valid}
-        if len(phases - {None}) > 1:
-            crossphase.append((wicket_id, key, expected[0], [(x['delivery_seq'], phase_by_seq.get((r['match_id'], r['innings_number'], x['delivery_seq']))) for x in valid]))
-    for x in valid:
-        if x['delivery_seq'] == expected[0] and x['non_striker'] == r['batter_out'] and x['batter'] != r['batter_out']:
-            non_striker.append((wicket_id, key, expected[0]))
-print('MULTIPLE_CANDIDATE_KINDS', dict(multikinds))
-print('CROSS_PHASE_CANDIDATES', len(crossphase), crossphase[:10])
-print('NON_STRIKER_DISMISSALS', len(non_striker), non_striker[:10])
-examples=[]
-for wicket_id,rows in cand.items():
-    valid=[r for r in rows if r['delivery_seq'] is not None]
-    if len(valid)>1 and len(examples)<12:
-        r=rows[0]
-        key=(r['match_id'],r['innings_number'],r['over_number'],r['ball_number'],r['batter_out'],r['bowler'],r['kind_of_wicket'])
-        examples.append((wicket_id,key,raw_wickets.get(key),[(x['delivery_seq'],x['wides'],x['noballs']) for x in valid]))
-print('MULTIPLE_CANDIDATE_EXAMPLES',examples)
+non_striker = [
+    row['wicket_id'] for row in stored_wickets
+    if row['delivery_id'] is not None and row['non_striker'] == row['batter_out']
+    and row['batter'] != row['batter_out']
+]
+print('EXACT_NON_STRIKER_DISMISSALS', len(non_striker), non_striker[:10])
 for label, values in sorted(issues.items()):
     print('ISSUE', label, 'count=', len(values), 'examples=', values[:12])
 if any(issues.values()):

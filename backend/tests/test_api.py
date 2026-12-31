@@ -426,16 +426,23 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
-                    "VALUES (%s, 1, 'OppTeam', 0, 1, 'Opp', 'Opp2', %s, 0, 0, 0, 0, 0, 0, 0, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) "
+                    "VALUES (%s, 1, 'OppTeam', 0, 1, 'Opp', 'Opp2', %s, 0, 0, 0, 0, 0, 0, 0, 0, 1)",
                     (mid, pname),
                 )
                 for wnum in range(1, 4):
+                    if wnum > 1:
+                        cur.execute(
+                            "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
+                            "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) "
+                            "VALUES (%s,1,'OppTeam',0,%s,'Opp','Opp2',%s,0,0,0,0,0,0,0,0,%s)",
+                            (mid, wnum, pname, wnum),
+                        )
                     cur.execute(
                         "INSERT INTO wickets (match_id, innings_number, batting_team, over_number, ball_number, "
-                        "batter_out, bowler, kind_of_wicket) "
-                        "VALUES (%s, 1, 'OppTeam', 0, %s, 'Opp', %s, 'bowled')",
-                        (mid, wnum, pname),
+                        "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) "
+                        "VALUES (%s, 1, 'OppTeam', 0, %s, 'Opp', %s, 'bowled', %s, 1)",
+                        (mid, wnum, pname, wnum),
                     )
 
             for pid, pname in reversed(ts_rows):
@@ -455,8 +462,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
-                    "VALUES (%s, 1, 'TieTeam', 0, 1, %s, 'NS', 'OppB', 10, 0, 10, 0, 0, 0, 0, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) "
+                    "VALUES (%s, 1, 'TieTeam', 0, 1, %s, 'NS', 'OppB', 10, 0, 10, 0, 0, 0, 0, 0, 1)",
                     (mid, pname),
                 )
 
@@ -478,16 +485,23 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
-                    "VALUES (%s, 1, 'Blues', 0, 1, 'X', 'Y', %s, 0, 0, 0, 0, 0, 0, 0, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) "
+                    "VALUES (%s, 1, 'Blues', 0, 1, 'X', 'Y', %s, 0, 0, 0, 0, 0, 0, 0, 0, 1)",
                     (mid, pname),
                 )
                 for wnum in range(1, 11):
+                    if wnum > 1:
+                        cur.execute(
+                            "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
+                            "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) "
+                            "VALUES (%s,1,'Blues',0,%s,'X','Y',%s,0,0,0,0,0,0,0,0,%s)",
+                            (mid, wnum, pname, wnum),
+                        )
                     cur.execute(
                         "INSERT INTO wickets (match_id, innings_number, batting_team, over_number, ball_number, "
-                        "batter_out, bowler, kind_of_wicket) "
-                        "VALUES (%s, 1, 'Blues', 0, %s, 'X', %s, 'bowled')",
-                        (mid, wnum, pname),
+                        "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) "
+                        "VALUES (%s, 1, 'Blues', 0, %s, 'X', %s, 'bowled', %s, 1)",
+                        (mid, wnum, pname, wnum),
                     )
 
         # Orange cap uses player_id ASC (names are reversed relative to player_id).
@@ -1739,14 +1753,15 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
             cur.execute(
                 "INSERT INTO deliveries "
                 "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) VALUES "
-                "(9600001, 960001, 2, 'AliasOnlyName', 0, 1, 'Alias Batter', 'Alpha', 'Xavier', 6, 0, 6, 0, 0, 0, 0, 0)"
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) VALUES "
+                "(9600001, 960001, 2, 'AliasOnlyName', 0, 1, 'Alias Batter', 'Alpha', 'Xavier', 6, 0, 6, 0, 0, 0, 0, 0, 1), "
+                "(9600002, 960001, 1, 'Blues', 0, 1, 'Alpha', 'Alpha', 'Alias Batter', 0, 0, 0, 0, 0, 0, 0, 0, 1)"
             )
             cur.execute(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, kind_of_wicket) VALUES "
-                "(9600001, 960001, 1, 'Blues', 0, 1, 'Alpha', 'Alias Batter', 'bowled')"
+                "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(9600001, 960001, 1, 'Blues', 0, 1, 'Alpha', 'Alias Batter', 'bowled', 1, 1)"
             )
 
         # Existing canonical team with no matches/analytics preserves 200 empty/null responses.
@@ -1790,6 +1805,7 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
         with conn.cursor() as cur:
             cur.execute("DELETE FROM wickets WHERE wicket_id = 9600001")
             cur.execute("DELETE FROM deliveries WHERE delivery_id = 9600001")
+            cur.execute("DELETE FROM deliveries WHERE delivery_id = 9600002")
             cur.execute("DELETE FROM match_squads WHERE match_id = 960001")
             cur.execute("DELETE FROM matches WHERE match_id = 960001")
             cur.execute("DELETE FROM players WHERE player_id = 'alias_b'")
@@ -2889,25 +2905,31 @@ def test_leaderboards_expose_distinct_player_ids_for_duplicates_and_spelling_var
             cur.execute(
                 "INSERT INTO deliveries "
                 "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) VALUES "
-                "(9900001, 990001, 1, 'DupTeam', 0, 1, 'Dup Name', 'H. Spell', 'Xavier', 120, 0, 120, 0, 0, 0, 0, 0), "
-                "(9900002, 990001, 1, 'DupTeam', 0, 2, 'H. Spell', 'Dup Name', 'Xavier', 60, 0, 60, 0, 0, 0, 0, 0), "
-                "(9900003, 990002, 1, 'DupTeam', 0, 1, 'Dup Name', 'Hist Spell', 'Xavier', 80, 0, 80, 0, 0, 0, 0, 0), "
-                "(9900004, 990002, 1, 'DupTeam', 0, 2, 'Hist Spell', 'Dup Name', 'Xavier', 40, 0, 40, 0, 0, 0, 0, 0), "
-                "(9900005, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0), "
-                "(9900006, 990001, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'H. Spell', 0, 0, 0, 0, 0, 0, 0, 0), "
-                "(9900007, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0), "
-                "(9900008, 990002, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'Hist Spell', 0, 0, 0, 0, 0, 0, 0, 0)"
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) VALUES "
+                "(9900001, 990001, 1, 'DupTeam', 0, 1, 'Dup Name', 'H. Spell', 'Xavier', 120, 0, 120, 0, 0, 0, 0, 0, 1), "
+                "(9900002, 990001, 1, 'DupTeam', 0, 2, 'H. Spell', 'Dup Name', 'Xavier', 60, 0, 60, 0, 0, 0, 0, 0, 2), "
+                "(9900003, 990002, 1, 'DupTeam', 0, 1, 'Dup Name', 'Hist Spell', 'Xavier', 80, 0, 80, 0, 0, 0, 0, 0, 1), "
+                "(9900004, 990002, 1, 'DupTeam', 0, 2, 'Hist Spell', 'Dup Name', 'Xavier', 40, 0, 40, 0, 0, 0, 0, 0, 2), "
+                "(9900005, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0, 1), "
+                "(9900006, 990001, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'H. Spell', 0, 0, 0, 0, 0, 0, 0, 0, 2), "
+                "(9900007, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0, 1), "
+                "(9900008, 990002, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'Hist Spell', 0, 0, 0, 0, 0, 0, 0, 0, 2)"
+            )
+            cur.execute(
+                "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) VALUES "
+                "(990001,2,'DupOpp',0,2,'Bravo','Alpha','Dup Name',0,0,0,0,0,0,0,0,3), "
+                "(990001,2,'DupOpp',0,3,'Charlie','Alpha','H. Spell',0,0,0,0,0,0,0,0,4)"
             )
             cur.execute(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, kind_of_wicket) VALUES "
-                "(9900001, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled'), "
-                "(9900002, 990001, 2, 'DupOpp', 0, 2, 'Bravo', 'Dup Name', 'caught'), "
-                "(9900003, 990001, 2, 'DupOpp', 0, 3, 'Charlie', 'H. Spell', 'bowled'), "
-                "(9900004, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled'), "
-                "(9900005, 990002, 2, 'DupOpp', 0, 2, 'Bravo', 'Hist Spell', 'bowled')"
+                "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(9900001, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled', 1, 1), "
+                "(9900002, 990001, 2, 'DupOpp', 0, 2, 'Bravo', 'Dup Name', 'caught', 3, 1), "
+                "(9900003, 990001, 2, 'DupOpp', 0, 3, 'Charlie', 'H. Spell', 'bowled', 4, 1), "
+                "(9900004, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Dup Name', 'bowled', 1, 1), "
+                "(9900005, 990002, 2, 'DupOpp', 0, 2, 'Bravo', 'Hist Spell', 'bowled', 2, 1)"
             )
             cur.execute("REFRESH MATERIALIZED VIEW player_stats")
 
@@ -3002,8 +3024,8 @@ def test_scorecard_match_scoped_ids_spellings_and_unresolved_players(client, dat
             cur.execute(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, kind_of_wicket) VALUES "
-                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'Unmapped Bowler', 'bowled')"
+                "batter_out, bowler, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'Unmapped Bowler', 'bowled', 1, 1)"
             )
 
         sc1_resp = client.get("/matches/991001/scorecard")

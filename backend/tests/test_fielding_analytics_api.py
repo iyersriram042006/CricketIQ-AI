@@ -55,6 +55,7 @@ def _cleanup(conn, match_ids):
             (match_ids,),
         )
         cur.execute("DELETE FROM wickets WHERE match_id = ANY(%s)", (match_ids,))
+        cur.execute("DELETE FROM deliveries WHERE match_id = ANY(%s)", (match_ids,))
         cur.execute(
             "DELETE FROM player_fielding_career_stats WHERE player_id IN "
             "('fl_star', 'fl_sub', 'fl_f2', 'fl_f3', 'fl_page')"
@@ -166,12 +167,7 @@ def synthetic_fielding(database):
             # - 9970009: run out 2-fielder assisted (primary fl_star, substitute fl_sub)
             # - 9970010: run out solo (substitute fl_sub)
             # Wicket in 997003 Super Over (innings 3) — MUST be excluded
-            cur.executemany(
-                "INSERT INTO wickets "
-                "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, fielder, kind_of_wicket) VALUES "
-                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                [
+            wicket_rows = [
                     (9970001, 997001, 1, "Old Wolves", 0, 1, "W1", "B1", "Star Fielder", "caught"),
                     (9970002, 997001, 1, "Old Wolves", 0, 2, "W2", "B1", "Sub Only", "caught"),
                     (9970003, 997001, 1, "Old Wolves", 0, 3, "W3", "Star Fielder", None, "caught and bowled"),
@@ -183,7 +179,16 @@ def synthetic_fielding(database):
                     (9970009, 997002, 2, "Modern Wolves", 0, 1, "W9", "B1", "Star Fielder", "run out"),
                     (9970010, 997002, 2, "Modern Wolves", 0, 2, "W10", "B1", "Sub Only", "run out"),
                     (9970011, 997003, 3, "Modern Wolves", 0, 1, "W11", "B1", "Star Fielder", "caught"),
-                ],
+            ]
+            from conftest import insert_synthetic_delivery_for_wicket
+            for row in wicket_rows:
+                insert_synthetic_delivery_for_wicket(cur, row[1], row[2], row[3], row[4], row[5], row[6], row[7])
+            cur.executemany(
+                "INSERT INTO wickets "
+                "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
+                "batter_out, bowler, fielder, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1)",
+                [(*row, row[4] * 10 + row[5]) for row in wicket_rows],
             )
             cur.executemany(
                 "INSERT INTO wicket_fielders (wicket_id, fielder_seq, fielder_id, fielder_name, is_substitute) VALUES "
@@ -246,10 +251,17 @@ def synthetic_fielding(database):
                     (mid, fld),
                 )
                 cur.execute(
+                    "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, "
+                    "noballs, byes, legbyes, penalty, non_boundary, delivery_seq) "
+                    "VALUES (%s,1,%s,0,1,'Bat','Bat','Bowl',0,0,0,0,0,0,0,0,FALSE,1)",
+                    (mid, opp),
+                )
+                cur.execute(
                     "INSERT INTO wickets "
                     "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter_out, bowler, fielder, kind_of_wicket) "
-                    "VALUES (%s, %s, 1, %s, 0, 1, 'Bat', 'Bowl', 'Paged Fielder', 'caught')",
+                    "batter_out, bowler, fielder, kind_of_wicket, delivery_seq, wicket_event_seq) "
+                    "VALUES (%s, %s, 1, %s, 0, 1, 'Bat', 'Bowl', 'Paged Fielder', 'caught', 1, 1)",
                     (wid, mid, opp),
                 )
                 cur.execute(

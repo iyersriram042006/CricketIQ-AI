@@ -138,11 +138,11 @@ def synthetic_advanced(database):
             cur.execute(
                 "INSERT INTO wickets "
                 "(wicket_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter_out, bowler, fielder, kind_of_wicket) VALUES "
-                "(9980001, 998001, 1, 'Reds', 10, 2, 'Form Batter', 'Form Bowler', 'F1', 'run out'), "
-                "(9980002, 998001, 1, 'Reds', 18, 1, 'Form Batter', 'Form Bowler', NULL, 'bowled'), "
-                "(9980003, 998001, 1, 'Reds', 5, 3, 'Form Batter', 'Form Bowler', NULL, 'retired hurt'), "
-                "(9980004, 998001, 3, 'Reds', 0, 1, 'Form Batter', 'Form Bowler', 'F1', 'caught')"
+                "batter_out, bowler, fielder, kind_of_wicket, delivery_seq, wicket_event_seq) VALUES "
+                "(9980001, 998001, 1, 'Reds', 10, 2, 'Form Batter', 'Form Bowler', 'F1', 'run out', 6, 1), "
+                "(9980002, 998001, 1, 'Reds', 18, 1, 'Form Batter', 'Form Bowler', NULL, 'bowled', 8, 1), "
+                "(9980003, 998001, 1, 'Reds', 5, 3, 'Form Batter', 'Form Bowler', NULL, 'retired hurt', 4, 1), "
+                "(9980004, 998001, 3, 'Reds', 0, 1, 'Form Batter', 'Form Bowler', 'F1', 'caught', 1, 1)"
             )
             cur.execute(
                 "INSERT INTO wicket_fielders (wicket_id, fielder_seq, fielder_id, fielder_name, is_substitute) "

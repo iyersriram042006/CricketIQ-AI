@@ -64,13 +64,13 @@ def _get_readonly_db_url() -> str:
             "Set VERIFY_DATABASE_URL to the read-only target PostgreSQL database "
             "(for example, VERIFY_DATABASE_URL=postgresql://user@localhost:5432/db)."
         )
-    return _with_readonly_option(raw_url)
+    from local_readonly import verified_readonly_url
+    return verified_readonly_url()
 
 
 def _connect_readonly(db_url_ro: str):
-    conn = psycopg2.connect(db_url_ro, connect_timeout=30)
-    conn.set_session(readonly=True)
-    return conn
+    from local_readonly import connect_readonly
+    return connect_readonly(db_url_ro)
 
 
 def r2(num: int, den: int):

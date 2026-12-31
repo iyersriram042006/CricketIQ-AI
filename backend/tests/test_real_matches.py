@@ -119,6 +119,5 @@ def test_backfill_aborts_when_rows_do_not_map(real, real_cur, damage):
 
 
 def test_rebuild_refuses_unmapped_deliveries(real_cur):
-    real_cur.execute("UPDATE deliveries SET delivery_seq = NULL WHERE match_id = 335987")
-    with pytest.raises(stats_pipeline.ReconciliationError, match="not mapped"):
-        stats_pipeline.rebuild(real_cur)
+    with pytest.raises(psycopg2.errors.NotNullViolation):
+        real_cur.execute("UPDATE deliveries SET delivery_seq = NULL WHERE match_id = 335987")

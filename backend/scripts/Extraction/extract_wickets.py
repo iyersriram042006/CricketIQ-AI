@@ -1,6 +1,6 @@
 # extract_wickets.py
 # CricketIQ AI - Read IPL match JSON files, emit validated wickets.csv AND
-# normalized wicket_fielders.csv (linked via the unique 7-tuple wicket key),
+# normalized wicket_fielders.csv (linked by exact wicket-event identity),
 # resolving fielder IDs through match-scoped Cricsheet registry mappings.
 
 import os
@@ -24,6 +24,8 @@ WICKET_HEADERS = [
     "Bowler",
     "Fielder",
     "Kind of Wicket",
+    "Delivery Sequence",
+    "Wicket Event Sequence",
 ]
 
 FIELDER_HEADERS = [
@@ -34,6 +36,8 @@ FIELDER_HEADERS = [
     "Batter Out",
     "Bowler",
     "Kind of Wicket",
+    "Delivery Sequence",
+    "Wicket Event Sequence",
     "Fielder Seq",
     "Fielder ID",
     "Fielder Name",
@@ -75,19 +79,21 @@ def extract_wickets(input_folder, output_file, fielders_output_file=None):
 
         for innings_number, over_number, sequence, ball_num, innings, delivery in iter_deliveries(data):
             wickets = delivery.get("wickets", [])
-            if len(wickets) > 1:
-                raise ValueError(
-                    f"Match {match_id} inn {innings_number} seq {sequence}: "
-                    f"multiple wickets ({len(wickets)}) on one delivery require schema extension"
-                )
-            for wicket in wickets:
+            if not isinstance(wickets, list):
+                raise ValueError(f"Match {match_id} inn {innings_number} seq {sequence}: invalid wickets list")
+            for event_seq, wicket in enumerate(wickets, start=1):
+                if sequence < 1 or event_seq > 32767 or not isinstance(wicket, dict):
+                    raise ValueError(f"Match {match_id} inn {innings_number} seq {sequence}: invalid wicket event")
                 batter_out = wicket["player_out"]
                 bowler = delivery["bowler"]
                 kind = wicket["kind"]
-                wkt_key = (match_id, innings_number, over_number, ball_num, batter_out, bowler, kind)
+                wkt_key = (match_id, innings_number, sequence, event_seq)
                 if wkt_key in seen_wicket_keys:
-                    raise ValueError(f"Duplicate wicket 7-tuple encountered: {wkt_key}")
+                    raise ValueError(f"Duplicate wicket event identity encountered: {wkt_key}")
                 seen_wicket_keys.add(wkt_key)
+                if resolve_registry_id(match_id, batter_out, registry_people) not in squad_ids:
+                    raise ValueError(f"Match {match_id}: batter out {batter_out!r} absent from match squads")
+                resolve_registry_id(match_id, bowler, registry_people)
 
                 raw_fielders = wicket.get("fielders", [])
                 if not isinstance(raw_fielders, list):
@@ -124,6 +130,8 @@ def extract_wickets(input_folder, output_file, fielders_output_file=None):
                         "Batter Out": batter_out,
                         "Bowler": bowler,
                         "Kind of Wicket": kind,
+                        "Delivery Sequence": sequence,
+                        "Wicket Event Sequence": event_seq,
                         "Fielder Seq": fielder_seq,
                         "Fielder ID": fielder_id,
                         "Fielder Name": fielder_name,
@@ -140,6 +148,8 @@ def extract_wickets(input_folder, output_file, fielders_output_file=None):
                     "Bowler": bowler,
                     "Fielder": ", ".join(fielder_names),
                     "Kind of Wicket": kind,
+                    "Delivery Sequence": sequence,
+                    "Wicket Event Sequence": event_seq,
                 })
 
     write_csv_atomic(output_file, WICKET_HEADERS, all_wicket_rows, prefix=".wickets_")
