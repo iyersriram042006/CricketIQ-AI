@@ -210,8 +210,10 @@ pip install -r backend/requirements-dev.txt
 initdb -D /tmp/ciq-pg -U postgres --auth=trust
 pg_ctl -D /tmp/ciq-pg -o "-p 55432 -k /tmp -c listen_addresses=127.0.0.1" -l /tmp/ciq-pg.log start
 
-# 1. Automated regression tests (drops and recreates cricketiq_test)
-(cd backend && TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_test pytest -q tests)
+# 1. Automated regression tests. The command target must be the designated
+# cricketiq_phase3_test database on a local server. The suite also recreates
+# only its explicitly allowlisted auxiliary synthetic fixture databases.
+(cd backend && TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/cricketiq_phase3_test pytest -q tests)
 
 # 2. Restore backup into a disposable full-data database
 createdb -h 127.0.0.1 -p 55432 -U postgres cricketiq_full_test

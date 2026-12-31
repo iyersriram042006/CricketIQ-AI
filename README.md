@@ -17,7 +17,7 @@ An AI-powered cricket intelligence platform built using IPL ball-by-ball data.
 - Python
 - FastAPI
 - PostgreSQL
-- Next.js
+- Vite
 - React
 - Machine Learning
 - LLMs

@@ -44,7 +44,11 @@ Preserve existing .DS_Store modifications and exclude them from commits.
 - Never automatically load production credentials for verification scripts.
 - Use explicit database configuration and validate the target before executing.
 - Use read-only transactions for full-data verification.
-- Destructive pytest fixtures must only target disposable local databases ending in _test.
+- Destructive pytest runs must start with the explicitly approved local
+  `cricketiq_phase3_test` database. The suite may recreate only the auxiliary
+  synthetic databases explicitly listed in `backend/tests/db_safety.py`.
+- Validate the exact DROP/CREATE target before opening an admin connection.
+  A `_test` suffix alone never authorizes a database.
 
 Database roles:
 - cricketiq_phase3_test: disposable synthetic regression database.

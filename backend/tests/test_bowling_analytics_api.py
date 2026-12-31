@@ -854,8 +854,5 @@ def test_bowling_pipeline_edge_cases_end_to_end(tmp_path):
             assert b3["legal_balls"] == 3 and b3["runs_conceded"] == 0 and b3["maidens"] == 0
     finally:
         engine.dispose()
-        admin = psycopg2.connect(edge_url.replace("/cricketiq_bowling_edge_test", "/postgres"))
-        admin.autocommit = True
-        with admin.cursor() as cur:
-            cur.execute('DROP DATABASE IF EXISTS "cricketiq_bowling_edge_test" WITH (FORCE)')
-        admin.close()
+        from conftest import drop_disposable_database
+        drop_disposable_database("cricketiq_bowling_edge_test")

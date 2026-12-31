@@ -794,7 +794,8 @@ def get_bowling_consistency(
     row = db.execute(
         text(f"""
             WITH sample AS (
-                SELECT pbms.wickets, pbms.runs_conceded, pbms.legal_balls, pbms.economy
+                SELECT pbms.wickets, pbms.runs_conceded, pbms.legal_balls,
+                       6.0 * pbms.runs_conceded::numeric / NULLIF(pbms.legal_balls, 0) AS economy_rate
                 FROM player_bowling_match_stats pbms
                 JOIN matches m ON m.match_id = pbms.match_id
                 WHERE pbms.player_id = :player_id
@@ -823,9 +824,9 @@ def get_bowling_consistency(
                     COUNT(*) FILTER (WHERE wickets = 4)::int AS four_wicket_hauls,
                     COUNT(*) FILTER (WHERE wickets >= 5)::int AS five_wicket_hauls,
                     ROUND(6.0 * SUM(runs_conceded)::numeric / NULLIF(SUM(legal_balls), 0), 2) AS aggregate_economy,
-                    ROUND((PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY economy) FILTER (WHERE economy IS NOT NULL))::numeric, 2) AS median_economy,
-                    ROUND((STDDEV_POP(economy) FILTER (WHERE economy IS NOT NULL))::numeric, 2) AS stddev_economy_pop,
-                    COUNT(economy)::int AS economy_sample_size
+                    ROUND((PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY economy_rate) FILTER (WHERE economy_rate IS NOT NULL))::numeric, 2) AS median_economy,
+                    ROUND((STDDEV_POP(economy_rate) FILTER (WHERE economy_rate IS NOT NULL))::numeric, 2) AS stddev_economy_pop,
+                    COUNT(economy_rate)::int AS economy_sample_size
                 FROM sample
             )
             SELECT * FROM stats

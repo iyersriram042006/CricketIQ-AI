@@ -1,7 +1,7 @@
 """Builds a disposable database: baseline schema -> extractors -> migrations 001-008 -> backfill -> stats.
 
-TEST_DATABASE_URL must point to a local server and a database whose name ends in _test.
-That database is dropped and recreated.
+TEST_DATABASE_URL must name the designated local disposable database.
+Only explicitly listed synthetic fixture databases are dropped and recreated.
 """
 import csv
 import json
@@ -10,9 +10,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
-
 import psycopg2
+from psycopg2 import sql
 import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -20,11 +19,18 @@ for folder in ("", "scripts", "scripts/Analytics", "scripts/Migration", "tests")
     sys.path.insert(0, str(BACKEND / folder))
 
 from match_data import build  # noqa: E402
+from db_safety import (  # noqa: E402
+    DESIGNATED_TEST_DATABASE,
+    DISPOSABLE_FIXTURE_DATABASES,
+    url_for_database,
+    validate_disposable_url,
+)
 
 URL = os.environ.get("TEST_DATABASE_URL", "")
-_parts = urlsplit(URL)
-if _parts.hostname not in ("localhost", "127.0.0.1") or not _parts.path.endswith("_test"):
-    raise pytest.UsageError("TEST_DATABASE_URL must be a local database ending in _test")
+try:
+    _parts = validate_disposable_url(URL, frozenset({DESIGNATED_TEST_DATABASE}))
+except ValueError as exc:
+    raise pytest.UsageError(str(exc)) from exc
 os.environ["DATABASE_URL"] = URL          # set before the app is imported
 os.environ.pop("STATS_DATABASE_URL", None)
 
@@ -64,16 +70,39 @@ def extract(root):
 
 
 def recreate(name):
-    """Drop and recreate a disposable *_test database; return its URL."""
-    assert name.endswith("_test")
-    base = _parts.path[1:]
-    admin = psycopg2.connect(URL.replace(f"/{base}", "/postgres"))
+    """Drop and recreate one explicitly approved local synthetic database."""
+    target_url = _validated_fixture_url(name)
+    admin = psycopg2.connect(url_for_database(_parts, "postgres"))
     admin.autocommit = True
-    with admin.cursor() as cur:
-        cur.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        cur.execute(f'CREATE DATABASE "{name}"')
-    admin.close()
-    return URL.replace(f"/{base}", f"/{name}")
+    try:
+        with admin.cursor() as cur:
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+            cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    finally:
+        admin.close()
+    return target_url
+
+
+def _validated_fixture_url(name):
+    # Check the actual DROP/CREATE target before opening the admin connection.
+    target_url = url_for_database(_parts, name)
+    try:
+        validate_disposable_url(target_url, DISPOSABLE_FIXTURE_DATABASES)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    return target_url
+
+
+def drop_disposable_database(name):
+    """Drop an explicitly approved fixture database during test cleanup."""
+    _validated_fixture_url(name)
+    admin = psycopg2.connect(url_for_database(_parts, "postgres"))
+    admin.autocommit = True
+    try:
+        with admin.cursor() as cur:
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+    finally:
+        admin.close()
 
 
 MIGRATION = BACKEND / "migrations/001_analytics_repair.sql"
