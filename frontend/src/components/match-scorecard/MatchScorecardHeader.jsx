@@ -21,28 +21,42 @@ function MatchScorecardHeader({ match, hasSuperOver }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
         <Link
           to="/matches"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-low sm:min-h-9"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-low sm:min-h-9"
         >
           <ArrowLeft size={14} aria-hidden="true" />
           <span>Back to Matches</span>
         </Link>
 
-        <nav
-          aria-label="Breadcrumb"
-          className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted"
-        >
-          <Link to="/" className="hover:text-primary hover:underline">
-            Dashboard
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link to="/matches" className="hover:text-primary hover:underline">
-            Matches
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span className="text-on-surface">Match #{matchIdText}</span>
+        <nav aria-label="Breadcrumb" className="min-w-0 max-w-full">
+          <ol className="flex min-w-0 list-none flex-wrap items-center gap-x-1.5 gap-y-1 p-0 font-mono text-xs text-muted">
+            <li className="inline-flex items-center">
+              <Link
+                to="/"
+                className="inline-flex min-h-7 items-center rounded-sm px-0.5 hover:text-primary hover:underline"
+              >
+                Dashboard
+              </Link>
+            </li>
+            <li aria-hidden="true" className="select-none">/</li>
+            <li className="inline-flex items-center">
+              <Link
+                to="/matches"
+                className="inline-flex min-h-7 items-center rounded-sm px-0.5 hover:text-primary hover:underline"
+              >
+                Matches
+              </Link>
+            </li>
+            <li aria-hidden="true" className="select-none">/</li>
+            <li
+              aria-current="page"
+              className="min-w-0 break-words font-medium text-on-surface"
+            >
+              Match #{matchIdText}
+            </li>
+          </ol>
         </nav>
       </div>
 

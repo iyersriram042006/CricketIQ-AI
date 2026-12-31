@@ -50,14 +50,10 @@ function TeamRecentFormCard({ section, onRetry }) {
             const hasOpponent =
               typeof match.opponent === "string" && match.opponent.trim().length > 0;
             const seasonText = formatStat(match.season);
-            const accessibleLabel = hasOpponent
-              ? `${meta.word} vs ${match.opponent}, season ${seasonText}`
-              : `${meta.word}, season ${seasonText}`;
 
             return (
               <li
                 key={`${match.season ?? "unknown"}-${match.opponent ?? "unknown"}-${index}`}
-                aria-label={accessibleLabel}
                 className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border-subtle bg-surface-low p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -65,6 +61,7 @@ function TeamRecentFormCard({ section, onRetry }) {
                     {meta.code}
                   </Badge>
                   <span className="font-mono text-xs tabular-nums text-muted">
+                    <span className="sr-only">Season </span>
                     {seasonText}
                   </span>
                 </div>
@@ -73,11 +70,12 @@ function TeamRecentFormCard({ section, onRetry }) {
                   {hasOpponent ? (
                     <>
                       <TeamBadge teamName={match.opponent} size="xs" />
+                      <span className="sr-only">vs </span>
                       <Link
                         to={`/teams/${encodeURIComponent(match.opponent)}`}
-                        className="truncate text-sm font-medium text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:text-primary hover:underline"
+                        className="inline-flex min-h-7 min-w-0 items-center text-sm font-medium text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:text-primary hover:underline"
                       >
-                        {match.opponent}
+                        <span className="truncate">{match.opponent}</span>
                       </Link>
                     </>
                   ) : (

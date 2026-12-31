@@ -15,6 +15,7 @@ const PlayerComparison = lazy(() => import("./pages/PlayerComparison"));
 const Teams = lazy(() => import("./pages/Teams"));
 const TeamProfile = lazy(() => import("./pages/TeamProfile"));
 const TeamComparison = lazy(() => import("./pages/TeamComparison"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 function AppRoutes() {
   const { pathname } = useLocation();
@@ -34,6 +35,7 @@ function AppRoutes() {
             <Route path="/teams" element={<Teams />} />
             <Route path="/teams/:teamName" element={<TeamProfile />} />
             <Route path="/team-comparison" element={<TeamComparison />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </RouteErrorBoundary>

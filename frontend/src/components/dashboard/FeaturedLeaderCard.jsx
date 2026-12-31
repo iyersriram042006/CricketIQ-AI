@@ -118,7 +118,7 @@ function FeaturedLeaderCard({
             {profilePath && (
               <Link
                 to={profilePath}
-                className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-primary transition-colors duration-[var(--ciq-duration-state)] hover:underline sm:min-h-0"
+                className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-primary transition-colors duration-[var(--ciq-duration-state)] hover:underline sm:min-h-7"
               >
                 <span>View profile</span>
                 <ArrowRight size={14} aria-hidden="true" />

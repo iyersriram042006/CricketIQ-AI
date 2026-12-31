@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Search, X } from "lucide-react";
 
 function SearchInput({
@@ -14,7 +15,13 @@ function SearchInput({
   inputClassName = "",
   ...rest
 }) {
+  const inputRef = useRef(null);
   const canClear = Boolean(onClear) && typeof value === "string" && value.length > 0 && !disabled;
+
+  const handleClear = () => {
+    onClear?.();
+    inputRef.current?.focus();
+  };
 
   return (
     <div className={`relative w-full min-w-0 ${className}`}>
@@ -24,6 +31,7 @@ function SearchInput({
         className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
       />
       <input
+        ref={inputRef}
         id={id}
         name={name}
         type="text"
@@ -41,7 +49,7 @@ function SearchInput({
       {canClear && (
         <button
           type="button"
-          onClick={onClear}
+          onClick={handleClear}
           aria-label="Clear search"
           className="absolute right-0.5 top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-container hover:text-on-surface"
         >

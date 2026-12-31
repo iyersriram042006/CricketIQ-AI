@@ -212,26 +212,41 @@ describe("TeamProfile page", () => {
     expect(within(noResultsCard).getByText("3")).toBeInTheDocument();
 
     const formList = await screen.findByRole("list", { name: "Recent form" });
-    expect(
-      within(formList).getByRole("listitem", {
-        name: "Win vs Mumbai Indians, season 2026",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(formList).getByRole("listitem", {
-        name: "No Result vs Kolkata Knight Riders, season 2026",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(formList).getByRole("listitem", {
-        name: "Loss vs Chennai Super Kings, season 2026",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(formList).getByRole("listitem", {
-        name: "Unknown result vs Unknown XI, season 2025",
-      }),
-    ).toBeInTheDocument();
+    const items = within(formList).getAllByRole("listitem");
+    expect(items).toHaveLength(4);
+
+    // No conflicting aria-label on list items; opponent links remain discoverable
+    for (const item of items) {
+      expect(item).not.toHaveAttribute("aria-label");
+    }
+
+    expect(items[0]).toHaveTextContent("Win");
+    expect(items[0]).toHaveTextContent("Season 2026");
+    expect(within(items[0]).getByRole("link", { name: "Mumbai Indians" })).toHaveAttribute(
+      "href",
+      "/teams/Mumbai%20Indians",
+    );
+
+    expect(items[1]).toHaveTextContent("No Result");
+    expect(items[1]).toHaveTextContent("Season 2026");
+    expect(within(items[1]).getByRole("link", { name: "Kolkata Knight Riders" })).toHaveAttribute(
+      "href",
+      "/teams/Kolkata%20Knight%20Riders",
+    );
+
+    expect(items[2]).toHaveTextContent("Loss");
+    expect(items[2]).toHaveTextContent("Season 2026");
+    expect(within(items[2]).getByRole("link", { name: "Chennai Super Kings" })).toHaveAttribute(
+      "href",
+      "/teams/Chennai%20Super%20Kings",
+    );
+
+    expect(items[3]).toHaveTextContent("Unknown result");
+    expect(items[3]).toHaveTextContent("Season 2025");
+    expect(within(items[3]).getByRole("link", { name: "Unknown XI" })).toHaveAttribute(
+      "href",
+      "/teams/Unknown%20XI",
+    );
   });
 
   it("wraps top batters and bowlers tables in ResponsiveTable and aborts all 4 requests on unmount", async () => {

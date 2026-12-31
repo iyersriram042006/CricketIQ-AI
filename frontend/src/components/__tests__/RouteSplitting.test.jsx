@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import RouteErrorBoundary from "../RouteErrorBoundary";
 import { isChunkLoadError } from "../../utils/chunkError";
 import RouteFallback from "../RouteFallback";
+import NotFound from "../../pages/NotFound";
 
 function FlakyChild({ shouldThrow, error }) {
   if (shouldThrow) throw error;
@@ -69,5 +71,15 @@ describe("Route splitting fallback and error boundary", () => {
     );
     expect(screen.getByText("Loaded route content")).toBeInTheDocument();
     consoleErrorSpy.mockRestore();
+  });
+
+  it("renders accessible NotFound page with link back to Dashboard", () => {
+    render(
+      <MemoryRouter initialEntries={["/unknown-route"]}>
+        <NotFound />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Dashboard" })).toHaveAttribute("href", "/");
   });
 });

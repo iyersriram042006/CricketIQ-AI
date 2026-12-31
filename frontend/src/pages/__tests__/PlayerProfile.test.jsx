@@ -246,6 +246,24 @@ describe("PlayerProfile page", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders accessible wrapping breadcrumb list with aria-current on long player names", async () => {
+    const longName = "Subramanian Muthukrishnan Venkatachalam Pillai";
+    mockPlayerEndpoints({
+      "/players/ba607b88/career": () =>
+        Promise.resolve({ data: { ...PLAYER_CAREER_FIXTURE, player_name: longName } }),
+    });
+
+    renderProfile();
+    await screen.findByRole("heading", { level: 2, name: longName });
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const list = within(breadcrumb).getByRole("list");
+    expect(list.tagName).toBe("OL");
+    expect(within(breadcrumb).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/");
+    expect(within(breadcrumb).getByRole("link", { name: "Players" })).toHaveAttribute("href", "/players");
+    const currentItem = within(breadcrumb).getByText(longName);
+    expect(currentItem).toHaveAttribute("aria-current", "page");
+  });
+
   it("ignores stale responses after unmount during delayed requests", async () => {
     const delayed = createDeferred();
     vi.spyOn(api, "get").mockImplementation((url) => {

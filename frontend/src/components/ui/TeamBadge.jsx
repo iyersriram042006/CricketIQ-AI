@@ -4,11 +4,11 @@ import { getTeamLogo } from "../../utils/teamLogos";
 import { formatStat } from "../../utils/errors";
 
 const SIZES = {
-  xs: { box: "h-6 w-6", text: "text-[10px]", px: 24 },
-  sm: { box: "h-8 w-8", text: "text-[11px]", px: 32 },
-  md: { box: "h-10 w-10", text: "text-xs", px: 40 },
-  lg: { box: "h-14 w-14", text: "text-sm", px: 56 },
-  xl: { box: "h-20 w-20", text: "text-base", px: 80 },
+  xs: { box: "h-6 w-6", text: "text-[10px]", px: 24, pad: "p-[1px]" },
+  sm: { box: "h-8 w-8", text: "text-[11px]", px: 32, pad: "p-0.5" },
+  md: { box: "h-10 w-10", text: "text-xs", px: 40, pad: "p-0.5" },
+  lg: { box: "h-14 w-14", text: "text-sm", px: 56, pad: "p-1" },
+  xl: { box: "h-20 w-20", text: "text-base", px: 80, pad: "p-1.5" },
 };
 
 function TeamBadge({
@@ -28,17 +28,21 @@ function TeamBadge({
   const label = formatStat(teamName);
 
   const emblem = showLogo ? (
-    <img
-      src={logoSrc}
-      alt={showName ? "" : label}
-      width={sizeConfig.px}
-      height={sizeConfig.px}
-      loading={loading}
-      decoding="async"
+    <span
       aria-hidden={showName ? "true" : undefined}
-      onError={() => setFailedSrc(logoSrc)}
-      className={`${sizeConfig.box} shrink-0 object-contain`}
-    />
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-white ${sizeConfig.box} ${sizeConfig.pad}`}
+    >
+      <img
+        src={logoSrc}
+        alt={showName ? "" : label}
+        width={sizeConfig.px}
+        height={sizeConfig.px}
+        loading={loading}
+        decoding="async"
+        onError={() => setFailedSrc(logoSrc)}
+        className="h-full w-full object-contain"
+      />
+    </span>
   ) : (
     <span
       role={showName ? undefined : "img"}

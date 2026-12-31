@@ -117,6 +117,7 @@ describe("Shared UI primitives, identity helpers, and chart theme", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(onClear).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("textbox", { name: "Search player..." })).toHaveFocus();
 
     const select = screen.getByLabelText("Limit");
     expect(select).toHaveValue("10");

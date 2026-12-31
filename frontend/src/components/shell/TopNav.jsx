@@ -17,8 +17,7 @@ function TopNav({ drawerOpen, onOpenDrawer, menuButtonRef }) {
       <div className="mx-auto flex w-full max-w-[1360px] items-center justify-between gap-2 rounded-full border border-border-subtle bg-surface px-3 py-2 sm:gap-4 sm:px-5">
         <Link
           to="/"
-          aria-label="CricketIQ AI Home"
-          className="inline-flex min-w-0 shrink-0 items-center gap-2 rounded-full text-on-surface"
+          className="inline-flex min-w-0 items-center gap-2 rounded-full text-on-surface"
         >
           <span
             aria-hidden="true"
@@ -27,7 +26,8 @@ function TopNav({ drawerOpen, onOpenDrawer, menuButtonRef }) {
             IQ
           </span>
           <span className="truncate font-display text-sm font-bold tracking-tight sm:text-base">
-            CricketIQ AI
+            CricketIQ AI{" "}
+            <span className="sr-only">Home</span>
           </span>
         </Link>
 
@@ -48,7 +48,7 @@ function TopNav({ drawerOpen, onOpenDrawer, menuButtonRef }) {
           <div className="hidden sm:block">
             <ThemeSelector />
           </div>
-          <div className="sm:hidden">
+          <div className="hidden min-[380px]:block sm:hidden">
             <ThemeSelector compact />
           </div>
 
