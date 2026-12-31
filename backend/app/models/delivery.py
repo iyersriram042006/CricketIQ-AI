@@ -1,6 +1,7 @@
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     ForeignKey,
     Index,
@@ -16,6 +17,18 @@ from app.db.database import Base
 class Delivery(Base):
     __tablename__ = "deliveries"
     __table_args__ = (
+        CheckConstraint(
+            "wides >= 0 AND noballs >= 0 AND byes >= 0 AND legbyes >= 0 AND penalty >= 0",
+            name="deliveries_extras_nonneg_check",
+        ),
+        CheckConstraint(
+            "extras_runs = wides + noballs + byes + legbyes + penalty",
+            name="deliveries_extras_sum_check",
+        ),
+        CheckConstraint(
+            "total_runs = batter_runs + extras_runs",
+            name="deliveries_total_runs_sum_check",
+        ),
         Index("idx_deliveries_batter", "batter"),
         Index("idx_deliveries_bowler", "bowler"),
         Index("idx_deliveries_match_id", "match_id"),
@@ -57,6 +70,14 @@ class Delivery(Base):
     total_runs = Column(SmallInteger, nullable=False, default=0, server_default=text("0"))
 
     wides = Column(SmallInteger, nullable=False, default=0, server_default=text("0"))
+
+    noballs = Column(SmallInteger, nullable=False)
+
+    byes = Column(SmallInteger, nullable=False)
+
+    legbyes = Column(SmallInteger, nullable=False)
+
+    penalty = Column(SmallInteger, nullable=False)
 
     non_boundary = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 

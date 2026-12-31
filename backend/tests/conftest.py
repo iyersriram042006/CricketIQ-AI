@@ -1,4 +1,4 @@
-"""Builds a disposable database: baseline schema -> extractors -> migration -> backfill -> stats.
+"""Builds a disposable database: baseline schema -> extractors -> migrations 001-008 -> backfill -> stats.
 
 TEST_DATABASE_URL must point to a local server and a database whose name ends in _test.
 That database is dropped and recreated.
@@ -29,12 +29,27 @@ os.environ["DATABASE_URL"] = URL          # set before the app is imported
 os.environ.pop("STATS_DATABASE_URL", None)
 
 TABLES = {  # csv file -> (table, columns in CSV order)
-    "matches": ("matches", "match_id,team_1,team_2,venue,city,season,toss_winner,toss_decision,match_winner,match_date"),
+    "matches": (
+        "matches",
+        "match_id,team_1,team_2,venue,city,season,toss_winner,toss_decision,match_winner,"
+        "match_date,scheduled_overs,outcome_type,result_method,eliminator_team",
+    ),
     "players": ("players", "player_id,player_name"),
     "match_squads": ("match_squads", "match_id,team_name,player_id,player_name"),
-    "deliveries": ("deliveries", "match_id,innings_number,batting_team,over_number,ball_number,batter,non_striker,bowler,batter_runs,extras_runs,total_runs,wides,non_boundary,delivery_seq"),
-    "wickets": ("wickets", "match_id,innings_number,batting_team,over_number,ball_number,batter_out,bowler,fielder,kind_of_wicket"),
-    "extras_breakdown": ("extras_breakdown", "match_id,innings_number,over_number,ball_number,extra_type,extra_runs"),
+    "deliveries": (
+        "deliveries",
+        "match_id,innings_number,batting_team,over_number,ball_number,batter,non_striker,"
+        "bowler,batter_runs,extras_runs,total_runs,wides,noballs,byes,legbyes,penalty,"
+        "non_boundary,delivery_seq",
+    ),
+    "wickets": (
+        "wickets",
+        "match_id,innings_number,batting_team,over_number,ball_number,batter_out,bowler,fielder,kind_of_wicket",
+    ),
+    "extras_breakdown": (
+        "extras_breakdown",
+        "match_id,innings_number,over_number,ball_number,extra_type,extra_runs",
+    ),
 }
 
 
@@ -66,6 +81,9 @@ MIGRATION_002 = BACKEND / "migrations/002_schema_integrity.sql"
 MIGRATION_003 = BACKEND / "migrations/003_wicket_constraint.sql"
 MIGRATION_004 = BACKEND / "migrations/004_statistics_integrity.sql"
 MIGRATION_005 = BACKEND / "migrations/005_indexes.sql"
+MIGRATION_006 = BACKEND / "migrations/006_phase3_schema_expand.sql"
+MIGRATION_007 = BACKEND / "migrations/007_phase3_validate_and_aggregates.sql"
+MIGRATION_008 = BACKEND / "migrations/008_phase3_indexes.sql"
 
 
 def create_baseline(cur):
@@ -73,27 +91,54 @@ def create_baseline(cur):
     cur.execute("SET search_path TO public")
 
 
+def _validate_csv_header(csv_name, header, expected_count):
+    if len(header) != expected_count:
+        raise ValueError(
+            f"Stale or incompatible {csv_name}.csv schema: expected {expected_count} columns, "
+            f"got {len(header)} ({header!r}). Re-run backend/scripts/Extraction/extract_{csv_name}.py "
+            f"to regenerate Phase 3 CSV files."
+        )
+
+
+def _csv_val(col, raw_val):
+    if raw_val == "" and col in {
+        "venue",
+        "city",
+        "season",
+        "toss_winner",
+        "toss_decision",
+        "match_winner",
+        "match_date",
+        "result_method",
+        "eliminator_team",
+        "fielder",
+    }:
+        return None
+    return raw_val
+
+
 def build_database(url, project):
-    """Baseline schema -> migration -> CSV load -> backfill -> statistics."""
+    """Baseline schema -> 001-006 -> CSV load -> backfills -> 007-008 -> statistics."""
     from backfill_from_raw import backfill
+    from backfill_phase3_from_raw import backfill_phase3
     from stats_pipeline import rebuild
 
     conn = psycopg2.connect(url)
     conn.autocommit = True
     with conn.cursor() as cur:
         create_baseline(cur)
-        cur.execute(MIGRATION.read_text())
-        cur.execute(MIGRATION_002.read_text())
-        cur.execute(MIGRATION_003.read_text())
-        cur.execute(MIGRATION_004.read_text())
-        cur.execute(MIGRATION_005.read_text())
+        for mig in (MIGRATION, MIGRATION_002, MIGRATION_003, MIGRATION_004, MIGRATION_005, MIGRATION_006):
+            cur.execute(mig.read_text())
         for csv_name, (table, columns) in TABLES.items():
+            col_names = columns.split(",")
             with open(project / "data/processed" / f"{csv_name}.csv", newline="") as handle:
                 reader = csv.reader(handle)
-                next(reader)
+                header = next(reader, [])
+                _validate_csv_header(csv_name, header, len(col_names))
                 for row in reader:
-                    marks = ",".join(["%s"] * len(row))
-                    cur.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", row)
+                    values = [_csv_val(c, v) for c, v in zip(col_names, row)]
+                    marks = ",".join(["%s"] * len(values))
+                    cur.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", values)
         cur.execute("SELECT team_1 FROM matches UNION SELECT team_2 FROM matches ORDER BY 1")
         for team_id, (team,) in enumerate(cur.fetchall(), start=1):
             cur.execute("INSERT INTO teams VALUES (%s, %s)", (team_id, team))
@@ -104,6 +149,16 @@ def build_database(url, project):
     conn.autocommit = False
     with conn.cursor() as cur:
         backfill(cur, str(project / "data" / "raw"))
+        backfill_phase3(cur, str(project / "data" / "raw"))
+    conn.commit()
+
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        cur.execute(MIGRATION_007.read_text())
+        cur.execute(MIGRATION_008.read_text())
+
+    conn.autocommit = False
+    with conn.cursor() as cur:
         rebuild(cur)
     conn.commit()
     conn.close()

@@ -19,11 +19,21 @@ def career(cur, player_id):
 
 def snapshot(cur):
     rows = {}
-    for table in ("player_match_stats", "player_career_stats", "player_stats"):
-        cur.execute(f"SELECT * FROM {table} ORDER BY 1, 2")
+    tables = {
+        "player_match_stats": "match_id, player_id",
+        "player_career_stats": "player_id",
+        "player_stats": "player_id",
+        "player_bowling_match_stats": "match_id, player_id",
+        "player_bowling_career_stats": "player_id",
+        "player_fielding_career_stats": "player_id",
+    }
+    for table, order in tables.items():
+        cur.execute(f"SELECT * FROM {table} ORDER BY {order}")
+        cols = [desc.name for desc in cur.description]
         data = cur.fetchall()
-        if table == "player_career_stats":
-            data = [r[:-1] for r in data]      # ignore last_updated
+        if "last_updated" in cols:
+            ts_idx = cols.index("last_updated")
+            data = [r[:ts_idx] + r[ts_idx + 1:] for r in data]  # exclude timestamp by name, keep highest_score_not_out
         rows[table] = data
     return rows
 

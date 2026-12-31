@@ -381,3 +381,70 @@ After running `ANALYZE;`, optionally verify planner usage of the 6 Step 6D index
 4. **Stage 4 — Backend default pagination limits enabled (`limit=50`):**
    - Deploy `HEAD` backend enforcing default `limit=50` (max `500` on `/players`, max `200` on `/matches`).
    - Re-run Section 7 smoke tests (confirming unpaginated `/players` and `/matches` return `<= 50` rows with full `X-Total-Count`) and verify Players/Matches pages stay healthy.
+
+
+---
+
+## 10. Phase 3 Database Foundation Rollout Runbook (Migrations `006`–`008`)
+
+> **Status:** Prepared locally in Step 3B.4. Do **not** execute against production Neon without explicit approval, a fresh backup, verified local restore, and disk headroom confirmation.
+
+### 10.1 Locally Verified Facts vs Production Assumptions
+
+| Item | Locally Verified Fact (`cricketiq_phase3_acceptance` / `clone`) | Production Assumption (verify before rollout) |
+|---|---|---|
+| Starting schema | Post-`005` (`001`–`005` applied, `1,243` matches, `295,732` deliveries, `14,705` wickets) | Confirm exact `001`–`005` state on Neon before starting |
+| Storage footprint | Post-`005` fresh restore: `~76 MB` (`deliveries` `54 MB`); after `006` → backfill → `007` → `stats_pipeline` → `008`: `~187 MB` (incl. `deliveries` MVCC bloat from updating `295,732` rows; normal `VACUUM` reuses pages without shrinking file size) | **Assume Neon free-tier disk quota (typically 512 MB) must be checked in advance**; confirm free headroom `>= 250 MB` and check whether Neon branching/compaction is available |
+| Execution time | `006`: `~10 ms`; `backfill_phase3 --apply`: `~8–9 s`; `007`: `~0.6 s`; `stats_pipeline --apply`: `~2.5–3.1 s`; `008`: `~15 ms` | Remote Neon latency over TLS will add RTT overhead (expect longer wall time, especially `execute_values` bulk upload for `295,732` rows — keep `lock_timeout = '10s'` bounded) |
+| Memory footprint | `stats_pipeline.py`: `~41.4 MB` max RSS (`18.1 MB` peak footprint) on macOS Python 3.14 | Run CLI scripts from an operator workstation with direct Neon connection, **not** inside Render free-tier web workers |
+| Legacy backend compatibility | Commit `4aa4a0b` backend tested read-only against migrated Phase 3 acceptance DB | Verify Render backend health and Netlify frontend live smoke tests after rollout |
+
+### 10.2 Prerequisites
+
+1. Fresh production backup (`pg_dump -Fc`) stored outside the repo, **plus** verified `pg_restore` into a disposable local database (`ON_ERROR_STOP=1`).
+2. Confirm exact `data/raw/` directory contains all `1,243` Cricsheet JSON files matching production `matches` (losslessly parsed via `parse_float=str`; do **not** run legacy extractors against production-derived CSVs).
+3. Confirm production Neon storage headroom and maintenance window (short blocking DDL locks occur; this is **not** zero-downtime).
+4. Set `STATS_DATABASE_URL` in the shell only (never commit credentials; scripts intentionally do not read `.env`).
+
+### 10.3 Exact Forward-Only Execution Order
+
+```text
+1. Verify baseline schema (migrations 001-005 applied) & record row counts + batting MD5s
+2. Apply backend/migrations/006_phase3_schema_expand.sql          [nullable columns, NO DEFAULT]
+3. Run   backend/scripts/Migration/backfill_phase3_from_raw.py    [dry-run default -> verify rollback]
+4. Run   backend/scripts/Migration/backfill_phase3_from_raw.py --apply
+5. Apply backend/migrations/007_phase3_validate_and_aggregates.sql [NOT NULL, NO DEFAULT, CHECKs, empty agg tables]
+6. Run   backend/scripts/Analytics/stats_pipeline.py              [dry-run default -> verify rollback]
+7. Run   backend/scripts/Analytics/stats_pipeline.py --apply
+8. Apply backend/migrations/008_phase3_indexes.sql                [5 non-redundant Phase 3 indexes]
+9. Run   ANALYZE;
+10. Run  backend/scripts/Verification/verify_against_raw.py       [VERIFY_DATABASE_URL=... read-only check]
+```
+
+> **Never rerun `001` after `002`.** Note: `006`, `007`, `008`, `backfill_phase3_from_raw.py`, and `stats_pipeline.py` are all idempotent on clean reruns.
+
+### 10.4 Locking & Maintenance Window Risks
+
+- `006`: brief `ACCESS EXCLUSIVE` locks on `deliveries`, `matches`, `wickets`, `player_match_stats`, `player_career_stats` (bounded by `SET LOCAL lock_timeout = '10s'`).
+- `backfill_phase3_from_raw.py`: `SHARE ROW EXCLUSIVE` across `matches`, `deliveries`, `wickets`, `match_innings`, `wicket_fielders`, `match_squads`, `players` (blocks concurrent writes; reads proceed).
+- `007`: `SHARE ROW EXCLUSIVE` on parent `players`, then `ACCESS EXCLUSIVE` up front on `matches`, `deliveries`, `wickets`, `match_innings`, `wicket_fielders` (zero mid-transaction lock upgrade; scans `deliveries` to verify `NOT NULL` and CHECK constraints).
+- `stats_pipeline.py`: `pg_advisory_xact_lock(hashtext('cricketiq.stats'))`, `SHARE` locks on source tables, reader-safe `DELETE + INSERT` on all 5 aggregate tables, and **`REFRESH MATERIALIZED VIEW player_stats`** (without `CONCURRENTLY`, which cannot run inside a transaction block — holds `ACCESS EXCLUSIVE` on `player_stats` until `COMMIT`, briefly blocking `/analytics/top-batters` and `/analytics/orange-cap` readers rather than exposing torn snapshots).
+- `008`: `SHARE` locks on `wicket_fielders`, `player_bowling_match_stats`, `player_bowling_career_stats`, `player_fielding_career_stats`, `match_innings`.
+- Any lock wait exceeding `10s` aborts atomically; retry during a quiet window.
+
+### 10.5 Per-Stage Failure Recovery & Rollback Strategy
+
+| Failed Stage | Impact | Recovery |
+|---|---|---|
+| `006` fails | Transactional DDL rolls back completely | Fix prerequisite/lock contention and rerun `006` |
+| `backfill_phase3` fails (dry-run or `--apply`) | Transaction rolls back; new extras stay `NULL`, `match_innings`/`wicket_fielders` unchanged | Inspect mismatch/missing raw file; **do not** run `007` until backfill commits cleanly |
+| `007` fails | Transactional abort; schema stays at post-backfill `006` state | Resolve reported NULL/cardinality/position issue; rerun `007` |
+| `stats_pipeline` fails | Transactional rollback; previous batting tables & `player_stats` preserved intact | Investigate `ReconciliationError`; rerun dry-run then `--apply` |
+| `008` fails | Transactional rollback; data & aggregates unaffected | Resolve lock/index conflict; rerun `008` |
+| Post-rollout severe regression | Restore from the verified pre-migration `pg_dump -Fc` backup (or Neon point-in-time branch restore if available) | Existing `4aa4a0b` backend remains compatible with post-`008` schema, so DB rollback is only required for data/corruption defects |
+
+### 10.6 Post-Migration Reconciliation & Backend Deployment Prerequisites
+
+- `verify_against_raw.py` must print `RESULT: PASS` (`0` mismatches across `1,243` matches, `295,732` deliveries, `2,514` innings, `14,705` wickets, `11,266` fielders, `19,111` PMS, `809` PCS, `14,700` PBMS, `576` PBCS, `685` PFCS, `741` `player_stats` MV, `YS Chahal` & `V Kohli` benchmarks, and existing API checks).
+- Run live API smoke tests against deployed `4aa4a0b` (dashboard counts, `/players`, `/matches`, profiles, comparisons, leaderboards, regular & Super Over scorecards).
+- **Future backend deployment prerequisites:** New Phase 3 API code must only deploy **after** steps `1`–`10` pass on production Neon; any future write/ETL workflow must explicitly supply `noballs, byes, legbyes, penalty` and `scheduled_overs, outcome_type` (no `DEFAULT 0`).

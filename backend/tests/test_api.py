@@ -164,8 +164,8 @@ def test_matches_ordering(client, database):
     try:
         with conn.cursor() as cur:
             # Insert out of order so passing requires explicit ORDER BY match_id ASC.
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2) VALUES (900002, 'Reds', 'Blues')")
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2) VALUES (900001, 'Reds', 'Blues')")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900002, 'Reds', 'Blues', 20, 'no_result')")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900001, 'Reds', 'Blues', 20, 'no_result')")
         response = client.get("/matches")
         assert response.status_code == 200
         assert [m["match_id"] for m in response.json()] == [1, 2, 900001, 900002]
@@ -200,7 +200,7 @@ def test_players_ordering_duplicate_names_and_search_limit(client, database):
     try:
         with conn.cursor() as cur:
             # Add an earlier-ID Harmeet last (plus an official not in match_squads).
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2) VALUES (900003, 'Reds', 'Blues')")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900003, 'Reds', 'Blues', 20, 'no_result')")
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('h0', 'Harmeet')")
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('h_off', 'Harmeet')")
             cur.execute(
@@ -210,7 +210,7 @@ def test_players_ordering_duplicate_names_and_search_limit(client, database):
             # Insert 11 same-name players in reverse ID order to verify LIMIT 10 tie-breaking.
             for match_id, player_id in zip(tie_matches, tie_ids):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (match_id,),
                 )
                 cur.execute(
@@ -278,8 +278,8 @@ def test_player_opponents_and_venues_tie_breaking_uses_canonical_alias(client, d
         with conn.cursor() as cur:
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('tie_p', 'Tie Batter')")
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
-                "(900201, 'Reds', 'Blues'), (900202, 'Reds', 'Blues'), (900203, 'Reds', 'Blues')"
+                "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES "
+                "(900201, 'Reds', 'Blues', 20, 'no_result'), (900202, 'Reds', 'Blues', 20, 'no_result'), (900203, 'Reds', 'Blues', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO teams (team_id, team_name) VALUES "
@@ -359,7 +359,7 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
             cur.execute("INSERT INTO venues (venue_id, venue_name) VALUES (900301, 'Venue_K')")
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2) VALUES (900300, 'TieTeam', 'OppTeam')"
+                "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900300, 'TieTeam', 'OppTeam', 20, 'no_result')"
             )
             match_ids.append(900300)
             cur.execute(
@@ -393,8 +393,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 for _ in range(5):
                     match_ids.append(next_match)
                     cur.execute(
-                        "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner) "
-                        "VALUES (%s, %s, 'OppTeam', %s, %s)",
+                        "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner, scheduled_overs, outcome_type) "
+                        "VALUES (%s, %s, 'OppTeam', %s, %s, 20, 'winner')",
                         (next_match, tname, f"MiscVenue_{next_match}", tname),
                     )
                     next_match += 1
@@ -402,8 +402,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 for _ in range(5):
                     match_ids.append(next_match)
                     cur.execute(
-                        "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner) "
-                        "VALUES (%s, 'Reds', 'Blues', %s, NULL)",
+                        "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner, scheduled_overs, outcome_type) "
+                        "VALUES (%s, 'Reds', 'Blues', %s, NULL, 20, 'no_result')",
                         (next_match, raw_venue),
                     )
                     next_match += 1
@@ -415,8 +415,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 next_match += 1
                 match_ids.append(mid)
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner) "
-                    "VALUES (%s, 'TieTeam', 'OppTeam', %s, NULL)",
+                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner, scheduled_overs, outcome_type) "
+                    "VALUES (%s, 'TieTeam', 'OppTeam', %s, NULL, 20, 'no_result')",
                     (mid, f"MiscVenue_{mid}"),
                 )
                 cur.execute(
@@ -426,8 +426,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) "
-                    "VALUES (%s, 1, 'OppTeam', 0, 1, 'Opp', 'Opp2', %s, 0, 0, 0, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
+                    "VALUES (%s, 1, 'OppTeam', 0, 1, 'Opp', 'Opp2', %s, 0, 0, 0, 0, 0, 0, 0, 0)",
                     (mid, pname),
                 )
                 for wnum in range(1, 4):
@@ -444,8 +444,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 next_match += 1
                 match_ids.append(mid)
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner) "
-                    "VALUES (%s, 'TieTeam', 'OppTeam', %s, NULL)",
+                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner, scheduled_overs, outcome_type) "
+                    "VALUES (%s, 'TieTeam', 'OppTeam', %s, NULL, 20, 'no_result')",
                     (mid, f"MiscVenue_{mid}"),
                 )
                 cur.execute(
@@ -455,8 +455,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) "
-                    "VALUES (%s, 1, 'TieTeam', 0, 1, %s, 'NS', 'OppB', 10, 0, 10, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
+                    "VALUES (%s, 1, 'TieTeam', 0, 1, %s, 'NS', 'OppB', 10, 0, 10, 0, 0, 0, 0, 0)",
                     (mid, pname),
                 )
 
@@ -467,8 +467,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 next_match += 1
                 match_ids.append(mid)
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner) "
-                    "VALUES (%s, 'Reds', 'Blues', %s, NULL)",
+                    "INSERT INTO matches (match_id, team_1, team_2, venue, match_winner, scheduled_overs, outcome_type) "
+                    "VALUES (%s, 'Reds', 'Blues', %s, NULL, 20, 'no_result')",
                     (mid, f"MiscVenue_{mid}"),
                 )
                 cur.execute(
@@ -478,8 +478,8 @@ def test_leaderboards_and_team_rankings_tie_breaking(client, database):
                 )
                 cur.execute(
                     "INSERT INTO deliveries (match_id, innings_number, batting_team, over_number, ball_number, "
-                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) "
-                    "VALUES (%s, 1, 'Blues', 0, 1, 'X', 'Y', %s, 0, 0, 0, 0)",
+                    "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) "
+                    "VALUES (%s, 1, 'Blues', 0, 1, 'X', 'Y', %s, 0, 0, 0, 0, 0, 0, 0, 0)",
                     (mid, pname),
                 )
                 for wnum in range(1, 11):
@@ -550,7 +550,7 @@ def test_match_squad_by_match_ordering(client, database):
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2) VALUES (900401, 'Alpha', 'Blues')")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900401, 'Alpha', 'Blues', 20, 'no_result')")
             cur.execute(
                 "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
                 "(900401, 'Blues', 'a2', 'Bravo'), "
@@ -577,7 +577,7 @@ def test_extras_breakdown_by_match_ordering(client, database):
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2) VALUES (900402, 'Reds', 'Blues')")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (900402, 'Reds', 'Blues', 20, 'no_result')")
             cur.execute(
                 "INSERT INTO extras_breakdown "
                 "(extra_id, match_id, innings_number, over_number, ball_number, extra_type, extra_runs) VALUES "
@@ -600,8 +600,8 @@ def test_player_of_match_ordering(client, database):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
-                "(900404, 'Reds', 'Blues'), (900403, 'Reds', 'Blues')"
+                "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES "
+                "(900404, 'Reds', 'Blues', 20, 'no_result'), (900403, 'Reds', 'Blues', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO player_of_match (match_id, player_id, player_name) VALUES "
@@ -630,8 +630,8 @@ def test_powerplays_ordering(client, database):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
-                "(900406, 'Reds', 'Blues'), (900405, 'Reds', 'Blues')"
+                "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES "
+                "(900406, 'Reds', 'Blues', 20, 'no_result'), (900405, 'Reds', 'Blues', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO powerplays "
@@ -934,7 +934,7 @@ def test_players_search_path_pagination(client, database):
         with conn.cursor() as cur:
             for mid, pid in reversed(list(zip(match_ids, player_ids))):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (mid,),
                 )
                 cur.execute(
@@ -1014,7 +1014,7 @@ def test_player_of_match_pagination(client, database):
         with conn.cursor() as cur:
             for mid in reversed(match_ids):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (mid,),
                 )
                 cur.execute(
@@ -1055,7 +1055,7 @@ def test_powerplays_pagination(client, database):
         with conn.cursor() as cur:
             for mid, pid in reversed(list(zip(match_ids, pp_ids))):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (mid,),
                 )
                 cur.execute(
@@ -1143,7 +1143,7 @@ def test_players_filter_sort_paginate_and_total_count(client, database):
             )
             for mid, (pid, pname) in zip(match_ids, seeded):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (mid,),
                 )
                 cur.execute(
@@ -1215,11 +1215,11 @@ def test_matches_filters_null_venue_pagination_and_total_count(client, database)
                 "VALUES ('OldAliasTeam', 'NewCanonicalTeam')"
             )
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, venue, season) VALUES "
-                "(950004, 'OldAliasTeam', 'Kings', NULL, '2007/08'), "
-                "(950002, 'Kings', 'Lions', 'Eden Alpha', '2007/08'), "
-                "(950003, 'Lions', 'Kings', 'Wankhede Beta', '2025'), "
-                "(950001, 'NewCanonicalTeam', 'Lions', 'Eden Alpha', '2025')"
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season, scheduled_overs, outcome_type) VALUES "
+                "(950004, 'OldAliasTeam', 'Kings', NULL, '2007/08', 20, 'no_result'), "
+                "(950002, 'Kings', 'Lions', 'Eden Alpha', '2007/08', 20, 'no_result'), "
+                "(950003, 'Lions', 'Kings', 'Wankhede Beta', '2025', 20, 'no_result'), "
+                "(950001, 'NewCanonicalTeam', 'Lions', 'Eden Alpha', '2025', 20, 'no_result')"
             )
 
         # Unpaginated backward-compatible request returns complete ordered set + header.
@@ -1294,11 +1294,11 @@ def test_players_and_matches_q_escapes_sql_wildcards(client, database):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, venue, season) VALUES "
-                "(960001, 'Team%One', 'Neutral', 'Plain Ground', '2026'), "
-                "(960002, 'Neutral', 'Team_Two', 'Plain Ground', '2026'), "
-                "(960003, 'Neutral', 'Neutral', 'Ground\\Three', '2026'), "
-                "(960004, 'TeamXOne', 'TeamYTwo', 'GroundZThree', '2026')"
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season, scheduled_overs, outcome_type) VALUES "
+                "(960001, 'Team%One', 'Neutral', 'Plain Ground', '2026', 20, 'no_result'), "
+                "(960002, 'Neutral', 'Team_Two', 'Plain Ground', '2026', 20, 'no_result'), "
+                "(960003, 'Neutral', 'Neutral', 'Ground\\Three', '2026', 20, 'no_result'), "
+                "(960004, 'TeamXOne', 'TeamYTwo', 'GroundZThree', '2026', 20, 'no_result')"
             )
             for mid, (pid, pname) in zip(player_match_ids, player_rows):
                 cur.execute(
@@ -1358,7 +1358,7 @@ def test_players_default_limit_50_with_larger_dataset(client, database):
         with conn.cursor() as cur:
             for mid, pid in reversed(list(zip(match_ids, player_ids))):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2) VALUES (%s, 'Reds', 'Blues')",
+                    "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES (%s, 'Reds', 'Blues', 20, 'no_result')",
                     (mid,),
                 )
                 cur.execute(
@@ -1410,8 +1410,8 @@ def test_matches_default_limit_50_with_larger_dataset(client, database):
         with conn.cursor() as cur:
             for mid in reversed(match_ids):
                 cur.execute(
-                    "INSERT INTO matches (match_id, team_1, team_2, venue, season) "
-                    "VALUES (%s, 'Reds', 'Blues', 'Def Venue', '2025')",
+                    "INSERT INTO matches (match_id, team_1, team_2, venue, season, scheduled_overs, outcome_type) "
+                    "VALUES (%s, 'Reds', 'Blues', 'Def Venue', '2025', 20, 'no_result')",
                     (mid,),
                 )
 
@@ -1522,8 +1522,8 @@ def test_scorecard_nullable_metadata_and_empty_children(client, database):
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO matches "
-                "(match_id, team_1, team_2, venue, city, season, toss_winner, toss_decision, match_winner, match_date) "
-                "VALUES (990001, 'Reds', 'Blues', NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
+                "(match_id, team_1, team_2, venue, city, season, toss_winner, toss_decision, match_winner, match_date, scheduled_overs, outcome_type) "
+                "VALUES (990001, 'Reds', 'Blues', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 20, 'no_result')"
             )
         resp = client.get("/matches/990001/scorecard")
         assert resp.status_code == 200
@@ -1729,8 +1729,8 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
             )
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('alias_b', 'Alias Batter')")
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
-                "(960001, 'Blues', 'AliasOnlyName', '2026', 'AliasOnlyName', '2026-05-01')"
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date, scheduled_overs, outcome_type) VALUES "
+                "(960001, 'Blues', 'AliasOnlyName', '2026', 'AliasOnlyName', '2026-05-01', 20, 'winner')"
             )
             cur.execute(
                 "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
@@ -1739,8 +1739,8 @@ def test_team_analytics_canonical_alias_and_empty_team_semantics(client, databas
             cur.execute(
                 "INSERT INTO deliveries "
                 "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) VALUES "
-                "(9600001, 960001, 2, 'AliasOnlyName', 0, 1, 'Alias Batter', 'Alpha', 'Xavier', 6, 0, 6, 0)"
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) VALUES "
+                "(9600001, 960001, 2, 'AliasOnlyName', 0, 1, 'Alias Batter', 'Alpha', 'Xavier', 6, 0, 6, 0, 0, 0, 0, 0)"
             )
             cur.execute(
                 "INSERT INTO wickets "
@@ -1822,8 +1822,8 @@ def test_match_child_endpoints_existing_match_with_and_without_children(client, 
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2) VALUES "
-                "(970001, 'Reds', 'Blues'), (970002, 'Reds', 'Blues')"
+                "INSERT INTO matches (match_id, team_1, team_2, scheduled_overs, outcome_type) VALUES "
+                "(970001, 'Reds', 'Blues', 20, 'no_result'), (970002, 'Reds', 'Blues', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO match_squads (match_id, team_name, player_id, player_name) "
@@ -2116,7 +2116,7 @@ def test_analytics_nullable_venue_null_stats_and_empty_leaderboards(client, data
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
-            cur.execute("INSERT INTO matches (match_id, team_1, team_2, venue) VALUES (980001, 'Reds', 'Blues', NULL)")
+            cur.execute("INSERT INTO matches (match_id, team_1, team_2, venue, scheduled_overs, outcome_type) VALUES (980001, 'Reds', 'Blues', NULL, 20, 'no_result')")
             cur.execute("INSERT INTO players (player_id, player_name) VALUES ('null_stat_p', 'Null Stat Player')")
             cur.execute(
                 "INSERT INTO player_match_stats "
@@ -2164,12 +2164,17 @@ def test_analytics_nullable_venue_null_stats_and_empty_leaderboards(client, data
     try:
         assert (session.get_bind().url.database or "").endswith("_test")
         for sql in (
+            "DELETE FROM wicket_fielders",
             "DELETE FROM wickets",
             "DELETE FROM extras_breakdown",
             "DELETE FROM powerplays",
             "DELETE FROM player_of_match",
             "DELETE FROM match_squads",
             "DELETE FROM deliveries",
+            "DELETE FROM match_innings",
+            "DELETE FROM player_bowling_career_stats",
+            "DELETE FROM player_bowling_match_stats",
+            "DELETE FROM player_fielding_career_stats",
             "DELETE FROM player_match_stats",
             "DELETE FROM matches",
             "DELETE FROM team_aliases",
@@ -2362,8 +2367,8 @@ def test_team_nullable_fields_result_values_and_empty_analytics(client, database
                 "('OpponentLossTeam', 'OpponentLossTeam')"
             )
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
-                "(985001, 'NullMetricsTeam', 'OpponentLossTeam', NULL, 'No Result', NULL)"
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date, scheduled_overs, outcome_type) VALUES "
+                "(985001, 'NullMetricsTeam', 'OpponentLossTeam', NULL, 'No Result', NULL, 20, 'no_result')"
             )
 
         profile = client.get("/teams/NullMetricsTeam")
@@ -2391,8 +2396,8 @@ def test_team_nullable_fields_result_values_and_empty_analytics(client, database
         # Add a decided match to verify both "L" and "W" result values alongside "NR".
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date) VALUES "
-                "(985002, 'NullMetricsTeam', 'OpponentLossTeam', '2026', 'OpponentLossTeam', NULL)"
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_winner, match_date, scheduled_overs, outcome_type) VALUES "
+                "(985002, 'NullMetricsTeam', 'OpponentLossTeam', '2026', 'OpponentLossTeam', NULL, 20, 'winner')"
             )
         assert client.get("/teams/NullMetricsTeam/recent-form").json() == [
             {"season": "2026", "opponent": "OpponentLossTeam", "result": "L"},
@@ -2699,8 +2704,8 @@ def test_player_profile_nullable_fields_and_zero_denominators(client, database):
                 "('null_prof_p', 'No Stats Profile'), ('null_career_p', 'Zero Denom Player')"
             )
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, venue, season, match_date) VALUES "
-                "(987001, 'Reds', 'Blues', NULL, NULL, '2026-06-01')"
+                "INSERT INTO matches (match_id, team_1, team_2, venue, season, match_date, scheduled_overs, outcome_type) VALUES "
+                "(987001, 'Reds', 'Blues', NULL, NULL, '2026-06-01', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO player_career_stats "
@@ -2860,9 +2865,9 @@ def test_leaderboards_expose_distinct_player_ids_for_duplicates_and_spelling_var
                 "('dup_1', 'Dup Name'), ('dup_2', 'Dup Name'), ('hist_1', 'Hist Spell')"
             )
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, season, match_date) VALUES "
-                "(990001, 'DupTeam', 'DupOpp', '2025', '2025-04-01'), "
-                "(990002, 'DupTeam', 'DupOpp', '2026', '2026-04-01')"
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_date, scheduled_overs, outcome_type) VALUES "
+                "(990001, 'DupTeam', 'DupOpp', '2025', '2025-04-01', 20, 'no_result'), "
+                "(990002, 'DupTeam', 'DupOpp', '2026', '2026-04-01', 20, 'no_result')"
             )
             # Use distinct per-match spellings for duplicate-name players and historical variant for hist_1.
             cur.execute(
@@ -2884,15 +2889,15 @@ def test_leaderboards_expose_distinct_player_ids_for_duplicates_and_spelling_var
             cur.execute(
                 "INSERT INTO deliveries "
                 "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides) VALUES "
-                "(9900001, 990001, 1, 'DupTeam', 0, 1, 'Dup Name', 'H. Spell', 'Xavier', 120, 0, 120, 0), "
-                "(9900002, 990001, 1, 'DupTeam', 0, 2, 'H. Spell', 'Dup Name', 'Xavier', 60, 0, 60, 0), "
-                "(9900003, 990002, 1, 'DupTeam', 0, 1, 'Dup Name', 'Hist Spell', 'Xavier', 80, 0, 80, 0), "
-                "(9900004, 990002, 1, 'DupTeam', 0, 2, 'Hist Spell', 'Dup Name', 'Xavier', 40, 0, 40, 0), "
-                "(9900005, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0), "
-                "(9900006, 990001, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'H. Spell', 0, 0, 0, 0), "
-                "(9900007, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0), "
-                "(9900008, 990002, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'Hist Spell', 0, 0, 0, 0)"
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty) VALUES "
+                "(9900001, 990001, 1, 'DupTeam', 0, 1, 'Dup Name', 'H. Spell', 'Xavier', 120, 0, 120, 0, 0, 0, 0, 0), "
+                "(9900002, 990001, 1, 'DupTeam', 0, 2, 'H. Spell', 'Dup Name', 'Xavier', 60, 0, 60, 0, 0, 0, 0, 0), "
+                "(9900003, 990002, 1, 'DupTeam', 0, 1, 'Dup Name', 'Hist Spell', 'Xavier', 80, 0, 80, 0, 0, 0, 0, 0), "
+                "(9900004, 990002, 1, 'DupTeam', 0, 2, 'Hist Spell', 'Dup Name', 'Xavier', 40, 0, 40, 0, 0, 0, 0, 0), "
+                "(9900005, 990001, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0), "
+                "(9900006, 990001, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'H. Spell', 0, 0, 0, 0, 0, 0, 0, 0), "
+                "(9900007, 990002, 2, 'DupOpp', 0, 1, 'Alpha', 'Bravo', 'Dup Name', 0, 0, 0, 0, 0, 0, 0, 0), "
+                "(9900008, 990002, 2, 'DupOpp', 0, 2, 'Alpha', 'Bravo', 'Hist Spell', 0, 0, 0, 0, 0, 0, 0, 0)"
             )
             cur.execute(
                 "INSERT INTO wickets "
@@ -2976,9 +2981,9 @@ def test_scorecard_match_scoped_ids_spellings_and_unresolved_players(client, dat
                 "('sc_same_1', 'Same Name'), ('sc_same_2', 'Same Name'), ('sc_hist', 'Hist Full')"
             )
             cur.execute(
-                "INSERT INTO matches (match_id, team_1, team_2, season, match_date) VALUES "
-                "(991001, 'Reds', 'Blues', '2025', '2025-05-01'), "
-                "(991002, 'Reds', 'Blues', '2026', '2026-05-01')"
+                "INSERT INTO matches (match_id, team_1, team_2, season, match_date, scheduled_overs, outcome_type) VALUES "
+                "(991001, 'Reds', 'Blues', '2025', '2025-05-01', 20, 'no_result'), "
+                "(991002, 'Reds', 'Blues', '2026', '2026-05-01', 20, 'no_result')"
             )
             cur.execute(
                 "INSERT INTO match_squads (match_id, team_name, player_id, player_name) VALUES "
@@ -2989,10 +2994,10 @@ def test_scorecard_match_scoped_ids_spellings_and_unresolved_players(client, dat
             cur.execute(
                 "INSERT INTO deliveries "
                 "(delivery_id, match_id, innings_number, batting_team, over_number, ball_number, "
-                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, delivery_seq) VALUES "
-                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'H. Variant', 'Unmapped Bowler', 4, 0, 4, 0, 1), "
-                "(9910002, 991001, 1, 'Reds', 0, 2, 'Unmapped Batter', 'H. Variant', 'Unmapped Bowler', 2, 0, 2, 0, 2), "
-                "(9910003, 991002, 1, 'Reds', 0, 1, 'Same Name', 'Same Name', 'Xavier', 6, 0, 6, 0, 1)"
+                "batter, non_striker, bowler, batter_runs, extras_runs, total_runs, wides, noballs, byes, legbyes, penalty, delivery_seq) VALUES "
+                "(9910001, 991001, 1, 'Reds', 0, 1, 'Same Name', 'H. Variant', 'Unmapped Bowler', 4, 0, 4, 0, 0, 0, 0, 0, 1), "
+                "(9910002, 991001, 1, 'Reds', 0, 2, 'Unmapped Batter', 'H. Variant', 'Unmapped Bowler', 2, 0, 2, 0, 0, 0, 0, 0, 2), "
+                "(9910003, 991002, 1, 'Reds', 0, 1, 'Same Name', 'Same Name', 'Xavier', 6, 0, 6, 0, 0, 0, 0, 0, 1)"
             )
             cur.execute(
                 "INSERT INTO wickets "

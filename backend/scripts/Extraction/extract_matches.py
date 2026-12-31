@@ -1,26 +1,20 @@
 # extract_matches.py
-# CricketIQ AI - Beginner script to read ALL IPL match JSON files
-# inside a folder, pull out a few key fields from each, and save
-# them all together into a single CSV file.
+# CricketIQ AI - Read IPL match JSON files using lossless numeric token parsing,
+# emit matches.csv (with outcome & scheduled_overs columns) AND match_innings.csv,
+# failing loudly on malformed/unsupported records and writing atomically.
 
-import json  # built-in module used to read and parse JSON files
-import os    # built-in module used to work with file paths and folders
-import csv   # built-in module used to write data out in CSV format
+import os
+import sys
 
-# This is the folder where all our match JSON files live.
-input_folder = "../data/raw/"
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from cricsheet import (  # noqa: E402
+    classify_match_outcome,
+    extract_innings_metadata,
+    load_match_json,
+    write_csv_atomic,
+)
 
-# This is the folder + filename where we want to save our results.
-output_folder = "../data/processed/"
-output_file = os.path.join(output_folder, "matches.csv")
-
-# If the "processed" folder doesn't exist yet, create it now.
-# Without this, trying to open a file inside a missing folder would crash.
-if not os.path.exists(output_folder):
-    os.makedirs(output_folder)
-
-# These are the column headers we want in our CSV file, in order.
-csv_headers = [
+MATCH_HEADERS = [
     "Match ID",
     "Team 1",
     "Team 2",
@@ -31,105 +25,124 @@ csv_headers = [
     "Toss Decision",
     "Match Winner",
     "Match Date",
+    "Scheduled Overs",
+    "Outcome Type",
+    "Result Method",
+    "Eliminator Team",
 ]
 
-# Get a list of every file in the input folder, then keep only the
-# ones that end in ".json" (in case other file types are in there too).
-all_files = os.listdir(input_folder)
-json_files = [f for f in all_files if f.endswith(".json")]
+INNINGS_HEADERS = [
+    "Match ID",
+    "Innings Number",
+    "Batting Team",
+    "Is Super Over",
+    "Target Runs",
+    "Target Overs Raw",
+    "Target Legal Balls",
+    "Completed Legal Balls",
+    "Wickets Fallen",
+    "Is All Out",
+    "Has Miscounted Overs",
+    "Miscounted Over Numbers",
+    "PP Type",
+    "PP From Raw Token",
+    "PP To Raw Token",
+    "PP From Over Num",
+    "PP From Ball Seq",
+    "PP To Over Num",
+    "PP To Ball Seq",
+    "PP To Resolution",
+    "Phase Eligibility",
+]
 
-# This list will hold one row (as a dictionary) per match that we
-# successfully process. We will write all of these to the CSV at the end.
-all_match_rows = []
 
-# This variable keeps count of how many matches we successfully export.
-success_count = 0
+def _blank_if_none(val):
+    return "" if val is None else val
 
-# Loop through every JSON filename we found, one at a time.
-for filename in json_files:
 
-    # Build the full path to this specific file.
-    file_path = os.path.join(input_folder, filename)
+def extract_matches(input_folder, output_file, innings_output_file=None):
+    if innings_output_file is None:
+        innings_output_file = os.path.join(
+            os.path.dirname(os.path.abspath(output_file)),
+            "match_innings.csv",
+        )
 
-    # Open and load the JSON file into a Python dictionary called "data".
-    with open(file_path, "r") as f:
-        data = json.load(f)
+    json_files = sorted(f for f in os.listdir(input_folder) if f.endswith(".json"))
+    all_match_rows = []
+    all_innings_rows = []
 
-    # We use a try/except block here so that if any field is missing or
-    # the JSON is shaped differently than expected, we simply skip this
-    # file instead of crashing the whole script.
-    try:
-        # Match ID comes from the filename, not from inside the JSON.
+    for filename in json_files:
+        file_path = os.path.join(input_folder, filename)
         match_id = os.path.splitext(filename)[0]
+        data = load_match_json(file_path)
+        info = data["info"]
+        outcome = classify_match_outcome(match_id, info)
 
-        # "teams" is a list of exactly two team names, e.g. ["Team A", "Team B"].
-        teams = data["info"]["teams"]
-        team_1 = teams[0]
-        team_2 = teams[1]
+        toss = info.get("toss", {})
+        if not isinstance(toss, dict):
+            raise ValueError(f"Match {match_id}: invalid info.toss={toss!r}")
 
-        # Venue and city of the match.
-        venue = data["info"].get("venue", "")
-        city = data["info"].get("city", "")
-
-        # Which season this match belongs to.
-        season = data["info"].get("season", "")
-
-        # Who won the toss, and what they chose to do (bat or field).
-        toss = data["info"].get("toss", {})
-
-        toss_winner = toss.get("winner", "")
-
-        toss_decision = toss.get("decision", "")
-
-        # The overall match winner. Some matches (ties/no result) have no
-        # winner, so we use .get() with a default value instead of a
-        # direct lookup, which would raise an error if the key is missing.
-        outcome = data["info"].get("outcome", {})
-
-        # A tie decided by a Super Over is recorded under "eliminator".
-        match_winner = outcome.get("winner") or outcome.get("eliminator", "No Result")
-
-        # If we reach this point, every required field was found successfully.
-        # Build a dictionary for this match's row and add it to our list.
-        match_row = {
+        all_match_rows.append({
             "Match ID": match_id,
-            "Team 1": team_1,
-            "Team 2": team_2,
-            "Venue": venue,
-            "City": city,
-            "Season": season,
-            "Toss Winner": toss_winner,
-            "Toss Decision": toss_decision,
-            "Match Winner": match_winner,
-            "Match Date": data["info"]["dates"][0],
-        }
-        all_match_rows.append(match_row)
+            "Team 1": outcome["team_1"],
+            "Team 2": outcome["team_2"],
+            "Venue": info.get("venue", ""),
+            "City": info.get("city", ""),
+            "Season": info.get("season", ""),
+            "Toss Winner": toss.get("winner", ""),
+            "Toss Decision": toss.get("decision", ""),
+            "Match Winner": outcome["match_winner"],
+            "Match Date": outcome["match_date"],
+            "Scheduled Overs": outcome["scheduled_overs"],
+            "Outcome Type": outcome["outcome_type"],
+            "Result Method": _blank_if_none(outcome["result_method"]),
+            "Eliminator Team": _blank_if_none(outcome["eliminator_team"]),
+        })
 
-        # Increase our success counter by 1.
-        success_count = success_count + 1
+        for innings_number, innings in enumerate(data["innings"], start=1):
+            meta = extract_innings_metadata(
+                match_id,
+                innings_number,
+                innings,
+                outcome["scheduled_overs"],
+                outcome["outcome_type"],
+            )
+            all_innings_rows.append({
+                "Match ID": match_id,
+                "Innings Number": meta["innings_number"],
+                "Batting Team": meta["batting_team"],
+                "Is Super Over": meta["is_super_over"],
+                "Target Runs": _blank_if_none(meta["target_runs"]),
+                "Target Overs Raw": _blank_if_none(meta["target_overs_raw"]),
+                "Target Legal Balls": _blank_if_none(meta["target_legal_balls"]),
+                "Completed Legal Balls": meta["completed_legal_balls"],
+                "Wickets Fallen": meta["wickets_fallen"],
+                "Is All Out": meta["is_all_out"],
+                "Has Miscounted Overs": meta["has_miscounted_overs"],
+                "Miscounted Over Numbers": ",".join(str(x) for x in meta["miscounted_over_numbers"]),
+                "PP Type": _blank_if_none(meta["pp_type"]),
+                "PP From Raw Token": _blank_if_none(meta["pp_from_raw_token"]),
+                "PP To Raw Token": _blank_if_none(meta["pp_to_raw_token"]),
+                "PP From Over Num": _blank_if_none(meta["pp_from_over_num"]),
+                "PP From Ball Seq": _blank_if_none(meta["pp_from_ball_seq"]),
+                "PP To Over Num": _blank_if_none(meta["pp_to_over_num"]),
+                "PP To Ball Seq": _blank_if_none(meta["pp_to_ball_seq"]),
+                "PP To Resolution": _blank_if_none(meta["pp_to_resolution"]),
+                "Phase Eligibility": _blank_if_none(meta["phase_eligibility"]),
+            })
 
-    except (KeyError, IndexError):
-        # KeyError happens if a field like "venue" or "toss" is missing.
-        # IndexError happens if "teams" doesn't have 2 entries.
-        # Either way, we print a warning and skip this file gracefully.
-        print("Skipping", filename, "- missing a required field.")
-        continue
+    write_csv_atomic(output_file, MATCH_HEADERS, all_match_rows, prefix=".matches_")
+    write_csv_atomic(innings_output_file, INNINGS_HEADERS, all_innings_rows, prefix=".match_innings_")
+    return {"files": len(json_files), "matches": len(all_match_rows), "innings": len(all_innings_rows)}
 
-# Now we write all the collected match rows into our output CSV file.
-# newline="" is recommended when writing CSVs to avoid extra blank lines.
-with open(output_file, "w", newline="") as f:
 
-    # DictWriter lets us write dictionaries directly as CSV rows, matching
-    # each dictionary's keys to the column headers we defined earlier.
-    writer = csv.DictWriter(f, fieldnames=csv_headers)
-
-    # This writes the header row (the column names) as the first line.
-    writer.writeheader()
-
-    # This writes one CSV row for every match dictionary we collected.
-    writer.writerows(all_match_rows)
-
-# Finally, print a summary of how many matches were exported successfully.
-print()
-print("Total matches successfully exported:", success_count)
-print("Saved to:", output_file)
+if __name__ == "__main__":
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(script_dir)))
+    default_input_folder = os.path.join(project_root, "data", "raw")
+    default_output_file = os.path.join(project_root, "data", "processed", "matches.csv")
+    result = extract_matches(default_input_folder, default_output_file)
+    print()
+    print("Total matches successfully exported:", result["matches"])
+    print("Total match innings exported:", result["innings"])
+    print("Saved to:", default_output_file)

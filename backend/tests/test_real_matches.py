@@ -108,7 +108,7 @@ def test_scorecard_overs_with_miscounted_overs(real, monkeypatch):
 
 
 @pytest.mark.parametrize("damage", [
-    "UPDATE deliveries SET batter_runs = batter_runs + 1 WHERE delivery_id = (SELECT min(delivery_id) FROM deliveries)",
+    "UPDATE deliveries SET batter_runs = batter_runs + 1, total_runs = total_runs + 1 WHERE delivery_id = (SELECT min(delivery_id) FROM deliveries)",
     "DELETE FROM deliveries WHERE delivery_id = (SELECT max(delivery_id) FROM deliveries)",
     "UPDATE deliveries SET delivery_seq = delivery_seq + 1000 WHERE delivery_id = (SELECT min(delivery_id) FROM deliveries)",
 ])

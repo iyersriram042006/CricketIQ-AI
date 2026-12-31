@@ -1,30 +1,19 @@
 # extract_deliveries.py
-# CricketIQ AI - Beginner script to read ALL IPL match JSON files
-# inside a folder, pull out ONE row for every single ball bowled
-# in every match, and save them all into a single CSV file.
+# CricketIQ AI - Read IPL match JSON files, validate and emit one row per
+# delivery including all five explicit extras components, and save atomically.
 
-import json  # built-in module used to read and parse JSON files
-import os    # built-in module used to work with file paths and folders
-import csv   # built-in module used to write data out in CSV format
-import sys   # used to import the shared reading rules
+import os
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cricsheet import iter_deliveries  # noqa: E402
+from cricsheet import (  # noqa: E402
+    iter_deliveries,
+    load_match_json,
+    validate_delivery_extras,
+    write_csv_atomic,
+)
 
-# This is the folder where all our match JSON files live.
-input_folder = "../data/raw/"
-
-# This is the folder + filename where we want to save our results.
-output_folder = "../data/processed/"
-output_file = os.path.join(output_folder, "deliveries.csv")
-
-# If the "processed" folder doesn't exist yet, create it now.
-# Without this, trying to open a file inside a missing folder would crash.
-if not os.path.exists(output_folder):
-    os.makedirs(output_folder)
-
-# These are the column headers we want in our CSV file, in order.
-csv_headers = [
+CSV_HEADERS = [
     "Match ID",
     "Innings Number",
     "Batting Team",
@@ -37,76 +26,67 @@ csv_headers = [
     "Extras Runs",
     "Total Runs",
     "Wides",
+    "Noballs",
+    "Byes",
+    "Legbyes",
+    "Penalty",
     "Non Boundary",
     "Delivery Sequence",
 ]
 
-# Get a list of every file in the input folder, then keep only the
-# ones that end in ".json" (in case other file types are in there too).
-all_files = os.listdir(input_folder)
-json_files = [f for f in all_files if f.endswith(".json")]
 
-# This list will hold one row (as a dictionary) per delivery that we
-# successfully process. We will write all of these to the CSV at the end.
-all_delivery_rows = []
+def extract_deliveries(input_folder, output_file):
+    json_files = sorted(f for f in os.listdir(input_folder) if f.endswith(".json"))
+    all_delivery_rows = []
 
-# This variable keeps count of how many deliveries we successfully export.
-success_count = 0
+    for filename in json_files:
+        file_path = os.path.join(input_folder, filename)
+        match_id = os.path.splitext(filename)[0]
+        data = load_match_json(file_path)
 
-# Loop through every JSON filename we found, one match file at a time.
-for filename in json_files:
+        # Fail loudly on malformed JSON or missing/invalid delivery fields so a
+        # bad ball can never shift delivery_seq or emit incomplete extras.
+        for innings_number, over_number, sequence, ball_num, innings, delivery in iter_deliveries(data):
+            wides, noballs, byes, legbyes, penalty = validate_delivery_extras(
+                match_id, innings_number, sequence, delivery
+            )
+            non_boundary = delivery["runs"].get("non_boundary", False)
+            if not isinstance(non_boundary, bool):
+                raise ValueError(
+                    f"Match {match_id} inn {innings_number} seq {sequence}: "
+                    f"non-boolean non_boundary={non_boundary!r}"
+                )
+            all_delivery_rows.append({
+                "Match ID": match_id,
+                "Innings Number": innings_number,
+                "Batting Team": innings["team"],
+                "Over": over_number,
+                "Ball Number": ball_num,
+                "Batter": delivery["batter"],
+                "Non Striker": delivery["non_striker"],
+                "Bowler": delivery["bowler"],
+                "Batter Runs": delivery["runs"]["batter"],
+                "Extras Runs": delivery["runs"]["extras"],
+                "Total Runs": delivery["runs"]["total"],
+                "Wides": wides,
+                "Noballs": noballs,
+                "Byes": byes,
+                "Legbyes": legbyes,
+                "Penalty": penalty,
+                "Non Boundary": non_boundary,
+                "Delivery Sequence": sequence,
+            })
 
-    # Build the full path to this specific file.
-    file_path = os.path.join(input_folder, filename)
+    write_csv_atomic(output_file, CSV_HEADERS, all_delivery_rows, prefix=".deliveries_")
+    return {"files": len(json_files), "rows": len(all_delivery_rows)}
 
-    # Try to open and load the file as JSON. If the file is broken or
-    # not valid JSON at all, skip the whole file safely.
-    try:
-        with open(file_path, "r") as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        print("Skipping", filename, "- could not read/parse this file.")
-        continue
 
-    # Match ID comes from the filename, not from inside the JSON.
-    match_id = os.path.splitext(filename)[0]
-
-    # A missing required field stops the run: skipping a ball silently would
-    # shift every later sequence number and lose runs.
-    for innings_number, over_number, sequence, ball_number, innings, delivery in iter_deliveries(data):
-        all_delivery_rows.append({
-            "Match ID": match_id,
-            "Innings Number": innings_number,
-            "Batting Team": innings["team"],
-            "Over": over_number,
-            "Ball Number": ball_number,
-            "Batter": delivery["batter"],
-            "Non Striker": delivery["non_striker"],
-            "Bowler": delivery["bowler"],
-            "Batter Runs": delivery["runs"]["batter"],
-            "Extras Runs": delivery["runs"]["extras"],
-            "Total Runs": delivery["runs"]["total"],
-            "Wides": delivery.get("extras", {}).get("wides", 0),
-            "Non Boundary": delivery["runs"].get("non_boundary", False),
-            "Delivery Sequence": sequence,
-        })
-        success_count = success_count + 1
-
-# Now we write all the collected delivery rows into our output CSV file.
-# newline="" is recommended when writing CSVs to avoid extra blank lines.
-with open(output_file, "w", newline="") as f:
-
-    # DictWriter lets us write dictionaries directly as CSV rows, matching
-    # each dictionary's keys to the column headers we defined earlier.
-    writer = csv.DictWriter(f, fieldnames=csv_headers)
-
-    # This writes the header row (the column names) as the first line.
-    writer.writeheader()
-
-    # This writes one CSV row for every delivery dictionary we collected.
-    writer.writerows(all_delivery_rows)
-
-# Finally, print a summary of how many deliveries were exported successfully.
-print()
-print("Total deliveries successfully exported:", success_count)
-print("Saved to:", output_file)
+if __name__ == "__main__":
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(script_dir)))
+    default_input_folder = os.path.join(project_root, "data", "raw")
+    default_output_file = os.path.join(project_root, "data", "processed", "deliveries.csv")
+    result = extract_deliveries(default_input_folder, default_output_file)
+    print()
+    print("Total deliveries successfully exported:", result["rows"])
+    print("Saved to:", default_output_file)

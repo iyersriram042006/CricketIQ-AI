@@ -4,7 +4,7 @@ IDS = {"Alpha": "a1", "Bravo": "a2", "Charlie": "a3", "Delta": "a4",
        "Xavier": "b1", "Yankee": "b2", "Umpire": "u1"}
 
 
-def ball(label, batter, non_striker, bowler, runs=0, extras=None, out=None, non_boundary=False):
+def ball(label, batter, non_striker, bowler, runs=0, extras=None, out=None, non_boundary=False, fielders=None):
     extra_runs = sum((extras or {}).values())
     data = {"actual_delivery": label, "batter": batter, "non_striker": non_striker,
             "bowler": bowler,
@@ -14,7 +14,10 @@ def ball(label, batter, non_striker, bowler, runs=0, extras=None, out=None, non_
     if non_boundary:
         data["runs"]["non_boundary"] = True
     if out:
-        data["wickets"] = [{"player_out": out[0], "kind": out[1]}]
+        wicket = {"player_out": out[0], "kind": out[1]}
+        if fielders:
+            wicket["fielders"] = fielders
+        data["wickets"] = [wicket]
     return data
 
 
@@ -30,7 +33,7 @@ def match(date, team_a, team_b, outcome, all_innings):
     people = {n: IDS[n] for n in names if n in IDS}
     people["Umpire"] = "u1"
     return {"info": {"dates": [date], "teams": ["Reds", "Blues"], "venue": "Old Ground",
-                     "city": "Town", "season": "2026", "outcome": outcome,
+                     "city": "Town", "season": "2026", "overs": 20, "outcome": outcome,
                      "toss": {"winner": "Reds", "decision": "bat"},
                      "players": {"Reds": team_a, "Blues": team_b},
                      "registry": {"people": people}},
@@ -56,7 +59,8 @@ def build():
             ball("0.2", "Harmeet", "Xavier", "Bravo", runs=2),
         ]),
         innings("Reds", [ball("0.1", "Alpha", "Bravo", "Xavier", runs=6,
-                              out=("Alpha", "caught"))], super_over=True),
+                              out=("Alpha", "caught"),
+                              fielders=[{"name": "Yankee"}])], super_over=True),
         innings("Blues", [ball("0.1", "Yankee", "Xavier", "Bravo", runs=1)], super_over=True),
     ])
     IDS["Harmeet"] = "h2"   # a different person with the same name

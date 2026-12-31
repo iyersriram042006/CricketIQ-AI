@@ -1,30 +1,20 @@
 # extract_wickets.py
-# CricketIQ AI - Beginner script to read ALL IPL match JSON files
-# inside a folder, pull out ONE row for every wicket that fell,
-# and save them all into a single CSV file.
+# CricketIQ AI - Read IPL match JSON files, emit validated wickets.csv AND
+# normalized wicket_fielders.csv (linked via the unique 7-tuple wicket key),
+# resolving fielder IDs through match-scoped Cricsheet registry mappings.
 
-import json  # built-in module used to read and parse JSON files
-import os    # built-in module used to work with file paths and folders
-import csv   # built-in module used to write data out in CSV format
-import sys   # used to import the shared reading rules
+import os
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cricsheet import iter_deliveries  # noqa: E402
+from cricsheet import (  # noqa: E402
+    iter_deliveries,
+    load_match_json,
+    resolve_registry_id,
+    write_csv_atomic,
+)
 
-# This is the folder where all our match JSON files live.
-input_folder = "../data/raw/"
-
-# This is the folder + filename where we want to save our results.
-output_folder = "../data/processed/"
-output_file = os.path.join(output_folder, "wickets.csv")
-
-# If the "processed" folder doesn't exist yet, create it now.
-# Without this, trying to open a file inside a missing folder would crash.
-if not os.path.exists(output_folder):
-    os.makedirs(output_folder)
-
-# These are the column headers we want in our CSV file, in order.
-csv_headers = [
+WICKET_HEADERS = [
     "Match ID",
     "Innings Number",
     "Batting Team",
@@ -36,67 +26,138 @@ csv_headers = [
     "Kind of Wicket",
 ]
 
-# Get a list of every file in the input folder, then keep only the
-# ones that end in ".json" (in case other file types are in there too).
-all_files = os.listdir(input_folder)
-json_files = [f for f in all_files if f.endswith(".json")]
+FIELDER_HEADERS = [
+    "Match ID",
+    "Innings Number",
+    "Over",
+    "Ball Number",
+    "Batter Out",
+    "Bowler",
+    "Kind of Wicket",
+    "Fielder Seq",
+    "Fielder ID",
+    "Fielder Name",
+    "Is Substitute",
+]
 
-# This list will hold one row (as a dictionary) per wicket that we
-# successfully process. We will write all of these to the CSV at the end.
-all_wicket_rows = []
 
-# This variable keeps count of how many wickets we successfully export.
-success_count = 0
+def extract_wickets(input_folder, output_file, fielders_output_file=None):
+    if fielders_output_file is None:
+        fielders_output_file = os.path.join(
+            os.path.dirname(os.path.abspath(output_file)),
+            "wicket_fielders.csv",
+        )
 
-# Loop through every JSON filename we found, one match file at a time.
-for filename in json_files:
+    json_files = sorted(f for f in os.listdir(input_folder) if f.endswith(".json"))
+    all_wicket_rows = []
+    all_fielder_rows = []
+    seen_wicket_keys = set()
 
-    # Build the full path to this specific file.
-    file_path = os.path.join(input_folder, filename)
+    for filename in json_files:
+        file_path = os.path.join(input_folder, filename)
+        match_id = os.path.splitext(filename)[0]
+        data = load_match_json(file_path)
 
-    # Try to open and load the file as JSON. If the file is broken or
-    # not valid JSON at all, skip the whole file safely.
-    try:
-        with open(file_path, "r") as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        print("Skipping", filename, "- could not read/parse this file.")
-        continue
+        info = data["info"]
+        registry = info.get("registry")
+        if not isinstance(registry, dict) or not isinstance(registry.get("people"), dict):
+            raise ValueError(f"Match {match_id}: missing or invalid 'info.registry.people' mapping")
+        registry_people = registry["people"]
 
-    # Match ID comes from the filename, not from inside the JSON.
-    match_id = os.path.splitext(filename)[0]
+        players_by_team = info.get("players", {})
+        if not isinstance(players_by_team, dict):
+            raise ValueError(f"Match {match_id}: invalid 'info.players' mapping")
+        squad_ids = {
+            resolve_registry_id(match_id, name, registry_people)
+            for names in players_by_team.values()
+            for name in names
+        }
 
-    for innings_number, over_number, sequence, ball_number, innings, delivery in iter_deliveries(data):
-        for wicket in delivery.get("wickets", []):
-            fielders = [f.get("name", "") for f in wicket.get("fielders", [])]
-            all_wicket_rows.append({
-                "Match ID": match_id,
-                "Innings Number": innings_number,
-                "Batting Team": innings["team"],
-                "Over": over_number,
-                "Ball Number": ball_number,
-                "Batter Out": wicket["player_out"],
-                "Bowler": delivery["bowler"],
-                "Fielder": ", ".join(fielders),
-                "Kind of Wicket": wicket["kind"],
-            })
-            success_count = success_count + 1
+        for innings_number, over_number, sequence, ball_num, innings, delivery in iter_deliveries(data):
+            wickets = delivery.get("wickets", [])
+            if len(wickets) > 1:
+                raise ValueError(
+                    f"Match {match_id} inn {innings_number} seq {sequence}: "
+                    f"multiple wickets ({len(wickets)}) on one delivery require schema extension"
+                )
+            for wicket in wickets:
+                batter_out = wicket["player_out"]
+                bowler = delivery["bowler"]
+                kind = wicket["kind"]
+                wkt_key = (match_id, innings_number, over_number, ball_num, batter_out, bowler, kind)
+                if wkt_key in seen_wicket_keys:
+                    raise ValueError(f"Duplicate wicket 7-tuple encountered: {wkt_key}")
+                seen_wicket_keys.add(wkt_key)
 
-# Now we write all the collected wicket rows into our output CSV file.
-# newline="" is recommended when writing CSVs to avoid extra blank lines.
-with open(output_file, "w", newline="") as f:
+                raw_fielders = wicket.get("fielders", [])
+                if not isinstance(raw_fielders, list):
+                    raise ValueError(f"Match {match_id}: invalid fielders list on wicket {wkt_key}")
 
-    # DictWriter lets us write dictionaries directly as CSV rows, matching
-    # each dictionary's keys to the column headers we defined earlier.
-    writer = csv.DictWriter(f, fieldnames=csv_headers)
+                fielder_names = []
+                seen_fielder_ids = set()
+                for fielder_seq, fielder in enumerate(raw_fielders, start=1):
+                    if not isinstance(fielder, dict):
+                        raise ValueError(f"Match {match_id}: invalid fielder entry {fielder!r}")
+                    fielder_name = fielder.get("name")
+                    fielder_id = resolve_registry_id(match_id, fielder_name, registry_people)
+                    if fielder_id in seen_fielder_ids:
+                        raise ValueError(
+                            f"Match {match_id}: duplicate fielder ID {fielder_id!r} on wicket {wkt_key}"
+                        )
+                    seen_fielder_ids.add(fielder_id)
+                    if "substitute" in fielder and not isinstance(fielder["substitute"], bool):
+                        raise ValueError(
+                            f"Match {match_id}: non-boolean substitute flag on wicket {wkt_key}: {fielder!r}"
+                        )
+                    is_sub = bool(fielder.get("substitute", False))
+                    if not is_sub and fielder_id not in squad_ids:
+                        raise ValueError(
+                            f"Match {match_id}: non-substitute fielder {fielder_name!r} "
+                            f"({fielder_id}) absent from match squads"
+                        )
+                    fielder_names.append(fielder_name)
+                    all_fielder_rows.append({
+                        "Match ID": match_id,
+                        "Innings Number": innings_number,
+                        "Over": over_number,
+                        "Ball Number": ball_num,
+                        "Batter Out": batter_out,
+                        "Bowler": bowler,
+                        "Kind of Wicket": kind,
+                        "Fielder Seq": fielder_seq,
+                        "Fielder ID": fielder_id,
+                        "Fielder Name": fielder_name,
+                        "Is Substitute": is_sub,
+                    })
 
-    # This writes the header row (the column names) as the first line.
-    writer.writeheader()
+                all_wicket_rows.append({
+                    "Match ID": match_id,
+                    "Innings Number": innings_number,
+                    "Batting Team": innings["team"],
+                    "Over": over_number,
+                    "Ball Number": ball_num,
+                    "Batter Out": batter_out,
+                    "Bowler": bowler,
+                    "Fielder": ", ".join(fielder_names),
+                    "Kind of Wicket": kind,
+                })
 
-    # This writes one CSV row for every wicket dictionary we collected.
-    writer.writerows(all_wicket_rows)
+    write_csv_atomic(output_file, WICKET_HEADERS, all_wicket_rows, prefix=".wickets_")
+    write_csv_atomic(fielders_output_file, FIELDER_HEADERS, all_fielder_rows, prefix=".wicket_fielders_")
+    return {
+        "files": len(json_files),
+        "wickets": len(all_wicket_rows),
+        "fielders": len(all_fielder_rows),
+    }
 
-# Finally, print a summary of how many wickets were exported successfully.
-print()
-print("Total wickets successfully exported:", success_count)
-print("Saved to:", output_file)
+
+if __name__ == "__main__":
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(script_dir)))
+    default_input_folder = os.path.join(project_root, "data", "raw")
+    default_output_file = os.path.join(project_root, "data", "processed", "wickets.csv")
+    result = extract_wickets(default_input_folder, default_output_file)
+    print()
+    print("Total wickets successfully exported:", result["wickets"])
+    print("Total wicket fielders exported:", result["fielders"])
+    print("Saved to:", default_output_file)
