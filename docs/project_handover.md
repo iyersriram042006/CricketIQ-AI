@@ -1,8 +1,8 @@
 # CricketIQ AI — Project Handover
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 Previous coding agent: Antigravity
-Next coding agent: Codex
+Next coding agent: Step 3H Frontend Agent
 
 ## Repository Checkpoint
 
@@ -13,7 +13,8 @@ Next coding agent: Codex
 - Production backend baseline: 4aa4a0b
 - Pre-3G.2B accepted backend baseline: 557 passed, 1 existing warning at HEAD `4833351`.
 - Step 3G.2B committed checkpoint: `a09ad1a` (`566 passed, 1 existing warning`).
-- Step 3G.3 local performance optimization: in review (uncommitted worktree on `a09ad1a`).
+- Step 3G.3 committed checkpoint: `f81c22d` (`perf(analytics): optimize phase and matchup queries with verified benchmarks`; `567 passed, 1 warning` in global env, `567 passed, 2 warnings` in isolated pinned env).
+- Step 3G.4 final backend acceptance: **PASS (local acceptance)** — verified in isolated pinned Python `3.14.0` venv against preserved `cricketiq_wicket_identity_rehearsal_3g2b` and new full-data `cricketiq_step3g4_rehearsal_005_011`.
 - API endpoints: 78 (47 legacy + 31 advanced).
 - Existing .DS_Store modifications must be preserved.
 - Phase 3 changes have not been pushed or deployed.
@@ -45,10 +46,11 @@ Do not start later phases without explicit approval.
 - 3C: Advanced batting APIs — Complete.
 - 3D: Advanced bowling APIs — Complete.
 - 3E: Advanced fielding APIs — Complete.
-- 3F: Matchups, phases, form and consistency — Conditionally accepted.
+- 3F: Matchups, phases, form and consistency — Accepted locally through Step 3G.4; production rollout pending.
 - 3G.1 and 3G.2A: Independent correctness audit and exact wicket identity design — Complete.
 - 3G.2B: Exact wicket event identity implementation and local full-data rehearsal — Complete and committed at `a09ad1a`; no production rollout.
-- 3G.3: Evidence-driven backend performance optimization — Complete locally; in review (uncommitted).
+- 3G.3: Evidence-driven backend performance optimization — Complete and committed at `f81c22d`.
+- 3G.4: Final backend acceptance (pinned venv, post-`001` → `011` rehearsal, provenance benchmarks, pool diagnostics, 8/8 reconcilers, 78/78 endpoints) — Complete locally (awaiting review/approval for Step 3H).
 - 3H: Advanced player profile design and implementation — Pending.
 - 3I: Frontend regression and accessibility — Pending.
 - 3J: Controlled production rollout — Pending.
@@ -88,6 +90,7 @@ Database roles:
 - cricketiq_phase3_acceptance: full-data read-only acceptance database.
 - cricketiq_phase3_clone: preserved full-data clone.
 - cricketiq_wicket_identity_rehearsal_3g2b: authorized full-data local migration rehearsal, never a destructive pytest target.
+- cricketiq_step3g4_rehearsal_005_011: authorized full-data local rehearsal migrated post-`001` → `002`–`005` → `006`–`011`, preserved read-only, never a destructive pytest target.
 - cricketiq_rehearsal_test: preserved pre-Phase-3 rehearsal database.
 
 Never access production or run destructive tests against preserved
@@ -247,6 +250,8 @@ Phase 3 advanced player profile UI has not been implemented.
 
 Preserve the established Intelligence Studio design system,
 responsive layouts, accessibility and theme support.
+
+Step 3H frontend integration is authorized only after explicit user approval and must use the preserved local rehearsal database (`cricketiq_wicket_identity_rehearsal_3g2b` or `cricketiq_step3g4_rehearsal_005_011`) through read-only application connections.
 
 UI design will be handled separately in Step 3H.
 
