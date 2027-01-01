@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import ipaddress
 import os
+import re
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -42,6 +43,11 @@ SYNTHETIC_DATABASES = frozenset({
     "cricketiq_phase3_007_test",
 })
 AUTHORIZED_DATABASES = SYNTHETIC_DATABASES | {REHEARSAL_DATABASE}
+PRODUCTION_APPLY_CONFIRMATION = "APPLY-WICKET-IDENTITY-TO-NEONDB"
+PRODUCTION_ENV_OVERRIDES = (
+    "PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGUSER", "PGSERVICE",
+    "PGSERVICEFILE", "PGOPTIONS", "PGSSLMODE", "PGREQUIRESSL", "PGGSSENCMODE",
+)
 
 
 def validate_target_url(raw_url: str | None) -> tuple[str, str, int, str]:
@@ -88,6 +94,68 @@ def connect_target(raw_url: str):
             or not server_host or not ipaddress.ip_address(server_host).is_loopback
         ):
             raise RuntimeError("Connected database identity is not the approved local target.")
+        conn.rollback()
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def validate_production_url(raw_url: str | None, expected_host: str | None) -> str:
+    """Validate a single direct Neon target without exposing its credentials."""
+    if not raw_url or not expected_host:
+        raise ValueError("Production mode requires WICKET_IDENTITY_DATABASE_URL and --expected-neon-host.")
+    if (
+        not re.fullmatch(r"ep-[a-z0-9-]+\.(?:[a-z0-9-]+\.)+(?:aws|gcp|azure)\.neon\.tech", expected_host)
+        or expected_host.split(".")[0].endswith("-pooler")
+        or "pooler" in expected_host.split(".")
+    ):
+        raise ValueError("Expected host must be a direct Neon endpoint hostname, not a pooler.")
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in raw_url):
+        raise ValueError("Malformed production database URL.")
+    try:
+        parts = urlsplit(raw_url)
+        host, port, user, password = parts.hostname, parts.port, parts.username, parts.password
+    except ValueError:
+        raise ValueError("Malformed production database URL.") from None
+    if (
+        parts.scheme != "postgresql" or parts.path != "/neondb"
+        or parts.query != "sslmode=verify-full" or parts.fragment
+        or host != expected_host or port != 5432 or user != "neondb_owner"
+        or not password or parts.netloc.count("@") != 1
+        or parts.netloc.rpartition("@")[2] != f"{expected_host}:5432"
+        or re.search(r"%(?![0-9a-fA-F]{2})", parts.netloc)
+    ):
+        raise ValueError("Production URL must use the exact direct Neon host, neondb_owner, neondb, port 5432, and sslmode=verify-full only.")
+    if any(os.environ.get(key) for key in PRODUCTION_ENV_OVERRIDES):
+        raise ValueError("Remove libpq target, service, and TLS mode environment overrides before production mode.")
+    return expected_host
+
+
+def connect_production_target(raw_url: str, expected_host: str):
+    """Verify effective libpq settings and server identity before backfill."""
+    host = validate_production_url(raw_url, expected_host)
+    try:
+        conn = psycopg2.connect(raw_url, connect_timeout=20)
+    except psycopg2.Error:
+        raise RuntimeError("Could not connect to the validated production wicket identity target.") from None
+    try:
+        settings = conn.get_dsn_parameters()
+        if (
+            settings.get("host") != host or settings.get("port") != "5432"
+            or settings.get("dbname") != "neondb" or settings.get("user") != "neondb_owner"
+            or settings.get("sslmode") != "verify-full"
+            or any(settings.get(key) for key in ("hostaddr", "service", "options"))
+        ):
+            raise RuntimeError("Effective production connection settings do not match the approved target.")
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT current_database(), current_user, inet_server_port(), s.ssl "
+                "FROM pg_stat_ssl s WHERE s.pid = pg_backend_pid()"
+            )
+            row = cur.fetchone()
+        if row != ("neondb", "neondb_owner", 5432, True):
+            raise RuntimeError("Connected production database identity or TLS status does not match the approved target.")
         conn.rollback()
         return conn
     except Exception:
@@ -328,10 +396,22 @@ def main():
     parser.add_argument("--raw-dir", type=Path, default=ROOT / "data" / "raw")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--expected-manifest-sha256")
+    parser.add_argument("--production", action="store_true")
+    parser.add_argument("--expected-neon-host")
+    parser.add_argument("--confirm-production-apply")
     args = parser.parse_args()
     url = os.environ.get("WICKET_IDENTITY_DATABASE_URL")
     try:
-        validate_target_url(url)
+        if args.production:
+            validate_production_url(url, args.expected_neon_host)
+            if args.apply and args.confirm_production_apply != PRODUCTION_APPLY_CONFIRMATION:
+                raise ValueError("Production --apply requires --confirm-production-apply with the exact confirmation phrase.")
+            if not args.apply and args.confirm_production_apply:
+                raise ValueError("--confirm-production-apply is only valid with production --apply.")
+        else:
+            if args.expected_neon_host or args.confirm_production_apply:
+                raise ValueError("Production options require --production.")
+            validate_target_url(url)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     if args.apply and (
@@ -340,7 +420,7 @@ def main():
         or any(ch not in "0123456789abcdef" for ch in args.expected_manifest_sha256)
     ):
         raise SystemExit("--apply requires --expected-manifest-sha256 from a successful dry-run")
-    conn = connect_target(url)
+    conn = connect_production_target(url, args.expected_neon_host) if args.production else connect_target(url)
     try:
         with conn.cursor() as cur:
             report = backfill(cur, args.raw_dir, args.expected_manifest_sha256)
