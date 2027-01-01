@@ -1,4 +1,5 @@
 import { validBowlingMetrics } from "./bowlingContracts";
+import { validFieldingMetrics } from "./fieldingContracts";
 
 const count = (value) => Number.isInteger(value) && value >= 0;
 const ratio = (value) => value === null || (typeof value === "number" && Number.isFinite(value));
@@ -15,4 +16,4 @@ export const validBowling = (id) => (value) => sameIdentity(id, value)
   && (value.best_overs === null || (typeof value.best_overs === "string" && /^\d+\.[0-5]$/.test(value.best_overs)))
   && (value.best_bowling === null || (typeof value.best_bowling === "string" && /^\d+\/\d+$/.test(value.best_bowling)));
 export const validFielding = (id) => (value) => sameIdentity(id, value)
-  && ["involvements_total", "catches_total", "stumpings_total", "run_outs_total"].every((key) => count(value[key]));
+  && count(value.matches) && count(value.matches_with_involvements) && validFieldingMetrics(value);

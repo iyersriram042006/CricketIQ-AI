@@ -8,6 +8,7 @@ import { validBatting, validBowling, validFielding } from "../components/player-
 import PlayerOverview from "../components/player-profile/PlayerOverview";
 import PlayerBattingAnalytics from "../components/player-profile/PlayerBattingAnalytics";
 import PlayerBowlingAnalytics from "../components/player-profile/PlayerBowlingAnalytics";
+import PlayerFieldingAnalytics from "../components/player-profile/PlayerFieldingAnalytics";
 import PlayerProfileHeader from "../components/player-profile/PlayerProfileHeader";
 import { Card, EmptyState, LoadingSkeleton } from "../components/ui";
 import { usePlayerAnalyticsSection } from "../hooks/usePlayerAnalyticsSection";
@@ -31,7 +32,7 @@ function PlayerProfileContent({ playerId }) {
     <PlayerProfileHeader playerId={playerId} batting={batting} bowling={bowling} fielding={fielding} />
     <PlayerAnalyticsTabs tab={tab} onSelect={selectTab} />
     <div role="tabpanel" id="player-tab-panel" aria-labelledby={`player-tab-${tab}`} className="min-w-0 focus-visible:outline-2 focus-visible:outline-focus-ring" tabIndex={0}>
-      {tab === "overview" ? <PlayerOverview base={base} batting={batting} bowling={bowling} fielding={fielding} retryBowling={retryBowling} retryFielding={retryFielding} /> : tab === "batting" ? <PlayerBattingAnalytics base={base} overview={batting.data} /> : tab === "bowling" ? bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling overview..." /> : bowling.error ? <ErrorBanner message={bowling.error} onRetry={retryBowling} /> : <PlayerBowlingAnalytics base={base} overview={bowling.data} /> : <Card as="section" padding="lg"><h2 className="font-display text-xl font-bold text-on-surface">{PLAYER_TABS.find(([value]) => value === tab)?.[1]}</h2><p className="mt-2 text-sm text-on-surface-variant">Detailed analytics for this tab are coming in a later step. The Overview remains available.</p></Card>}
+      {tab === "overview" ? <PlayerOverview base={base} batting={batting} bowling={bowling} fielding={fielding} retryBowling={retryBowling} retryFielding={retryFielding} /> : tab === "batting" ? <PlayerBattingAnalytics base={base} overview={batting.data} /> : tab === "bowling" ? bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling overview..." /> : bowling.error ? <ErrorBanner message={bowling.error} onRetry={retryBowling} /> : <PlayerBowlingAnalytics base={base} overview={bowling.data} /> : tab === "fielding" ? fielding.loading ? <LoadingSkeleton variant="card" label="Loading fielding overview..." /> : fielding.error ? <ErrorBanner message={fielding.error} onRetry={retryFielding} /> : <PlayerFieldingAnalytics base={base} overview={fielding.data} /> : <Card as="section" padding="lg"><h2 className="font-display text-xl font-bold text-on-surface">{PLAYER_TABS.find(([value]) => value === tab)?.[1]}</h2><p className="mt-2 text-sm text-on-surface-variant">Detailed analytics for this tab are coming in a later step. The Overview remains available.</p></Card>}
     </div>
   </div>;
 }

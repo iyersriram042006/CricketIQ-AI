@@ -1,0 +1,11 @@
+const count = (v) => Number.isInteger(v) && v >= 0;
+const text = (v) => typeof v === "string" && v.trim().length > 0;
+const nullableText = (v) => v === null || typeof v === "string";
+const date = (v) => v === null || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v));
+export const FIELDING_CATEGORIES = ["caught", "caught and bowled", "stumped", "run out (solo)", "run out (assisted)"];
+export const validFieldingMetrics = (row) => row && ["catches_primary", "catches_substitute", "catches_cnb", "catches_total", "stumpings_primary", "stumpings_substitute", "stumpings_total", "run_outs_solo_primary", "run_outs_solo_substitute", "run_outs_assisted_primary", "run_outs_assisted_substitute", "run_outs_total_primary", "run_outs_total_substitute", "run_outs_total", "involvements_primary", "involvements_substitute", "involvements_total"].every((key) => count(row[key]));
+export const validSeasons = (rows) => rows.every((r) => validFieldingMetrics(r) && text(r.season));
+export const validOpponents = (rows) => rows.every((r) => validFieldingMetrics(r) && text(r.opponent));
+export const validVenues = (rows) => rows.every((r) => validFieldingMetrics(r) && nullableText(r.venue));
+export const validDismissalTypes = (data, id) => data.player_id === id && typeof data.player_name === "string" && count(data.involvements_total) && Array.isArray(data.breakdown) && data.breakdown.every((r) => FIELDING_CATEGORIES.includes(r.category) && ["count", "primary_count", "substitute_count"].every((key) => count(r[key])) && (r.percentage_of_involvements === null || (typeof r.percentage_of_involvements === "number" && Number.isFinite(r.percentage_of_involvements))));
+export const validMatches = (rows) => rows.every((r) => validFieldingMetrics(r) && count(r.match_id) && date(r.match_date) && text(r.season) && text(r.fielding_team) && text(r.opponent) && nullableText(r.venue) && [1, 2].includes(r.innings_number) && typeof r.is_shortened_innings === "boolean");
