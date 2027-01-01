@@ -55,7 +55,9 @@ describe("Player batting analytics", () => {
     expect(screen.getByRole("region", { name: "Season batting statistics" })).toBeInTheDocument();
     const positions = screen.getByRole("region", { name: "Batting position statistics" });
     expect(within(positions).getByText("Ambiguous position")).toBeInTheDocument();
-    expect(within(positions).getByText("ambiguous_simultaneous")).toBeInTheDocument();
+    expect(within(positions).getByText("Simultaneous first appearance")).toBeInTheDocument();
+    expect(within(positions).getByText("First seen batting")).toBeInTheDocument();
+    expect(within(positions).queryByText("ambiguous_simultaneous")).not.toBeInTheDocument();
     expect(within(positions).queryByText("Position null")).not.toBeInTheDocument();
     const dismissals = screen.getByRole("region", { name: "Dismissal type statistics" });
     expect(within(dismissals).getByText("% of dismissals")).toBeInTheDocument();

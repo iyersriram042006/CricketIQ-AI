@@ -22,7 +22,7 @@ function Snapshot({ title, section, retry, rows }) {
 function HistorySplits({ base }) {
   const [opponents, retryOpponents] = usePlayerAnalyticsSection(`${base}/opponents`, "Opponent statistics", { array: true, validate: validRunRows });
   const [venues, retryVenues] = usePlayerAnalyticsSection(`${base}/venues`, "Venue statistics", { array: true, validate: validRunRows });
-  return <div className="grid min-w-0 gap-6 xl:grid-cols-2"><PlayerOpponentsCard section={opponents} onRetry={retryOpponents} /><PlayerVenuesCard section={venues} onRetry={retryVenues} /></div>;
+  return <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2"><PlayerOpponentsCard section={opponents} onRetry={retryOpponents} /><PlayerVenuesCard section={venues} onRetry={retryVenues} /></div>;
 }
 
 export default function PlayerOverview({ base, batting, bowling, fielding, retryBowling, retryFielding }) {
@@ -53,7 +53,7 @@ export default function PlayerOverview({ base, batting, bowling, fielding, retry
       {hasBatting ? <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4"><StatCard label="Centuries" value={player.hundreds} variant="low" /><StatCard label="Half-centuries (50–99)" value={player.fifties} variant="low" /><StatCard label="Ducks" value={player.ducks} variant="low" /><StatCard label="Scores 30–49" value={player.thirties} variant="low" /></div> : <EmptyState title="No recorded batting innings." className="mt-4" />}
     </Card>
     <CareerProgressionChart section={progression} onRetry={retryProgression} />
-    <div className="grid min-w-0 gap-6 xl:grid-cols-2"><PlayerSeasonStatsCard section={seasons} onRetry={retrySeasons} /><PlayerRecentInningsCard section={recent} onRetry={retryRecent} /></div>
+    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2"><PlayerSeasonStatsCard section={seasons} onRetry={retrySeasons} /><PlayerRecentInningsCard section={recent} onRetry={retryRecent} /></div>
     <Card as="section" padding="md" variant="low"><SectionHeader title="Statistical Context" /><p className="mt-2 text-sm text-on-surface-variant">Statistics reflect the available historical IPL dataset. Super Overs are excluded from regular player aggregates. Matches count squad listings, not verified official appearances. Fielding totals count involvements, not unique dismissals. Undefined ratios appear as an en dash (–).</p></Card>
     <details className="min-w-0 rounded-lg border border-border-subtle bg-surface p-4 sm:p-6" data-testid="batting-breakdown-section">
       <summary className="cursor-pointer font-display text-base font-bold text-on-surface focus-visible:outline-2 focus-visible:outline-focus-ring">Batting Breakdown</summary>

@@ -12,6 +12,7 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByRole("heading", { name: "Career Batting Summary" })).toBeVisible();
       await expect(page.getByRole("img", { name: /runs on the left axis and strike rate on the right axis/ })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Detailed Batting Innings History" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Batting position statistics" }).getByText("Simultaneous first appearance")).toBeVisible();
       await expect(page.getByRole("region", { name: "Detailed batting innings" }).getByText("75*")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await page.getByRole("region", { name: "Batting innings history" }).getByText("Innings filters").click();

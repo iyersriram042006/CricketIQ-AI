@@ -1,8 +1,18 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { PLAYER_TABS } from "./analyticsTabOptions";
 
 export default function PlayerAnalyticsTabs({ tab, onSelect }) {
   const refs = useRef([]);
+  const stripRef = useRef(null);
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    const selected = refs.current[PLAYER_TABS.findIndex(([value]) => value === tab)];
+    if (!strip || !selected) return;
+    const stripRect = strip.getBoundingClientRect();
+    const tabRect = selected.getBoundingClientRect();
+    if (tabRect.left < stripRect.left) strip.scrollLeft += tabRect.left - stripRect.left;
+    else if (tabRect.right > stripRect.right) strip.scrollLeft += tabRect.right - stripRect.right;
+  }, [tab]);
   const handleKeyDown = (event, index) => {
     let next = index;
     if (event.key === "ArrowRight") next = (index + 1) % PLAYER_TABS.length;
@@ -12,11 +22,10 @@ export default function PlayerAnalyticsTabs({ tab, onSelect }) {
     else return;
     event.preventDefault();
     onSelect(PLAYER_TABS[next][0]);
-    refs.current[next]?.focus();
-    refs.current[next]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    refs.current[next]?.focus({ preventScroll: true });
   };
   return (
-    <div className="min-w-0 max-w-full overflow-x-auto border-b border-border-subtle" aria-label="Player analytics navigation">
+    <div ref={stripRef} className="min-w-0 max-w-full overflow-x-auto border-b border-border-subtle" aria-label="Player analytics navigation">
       <div role="tablist" aria-label="Player analytics" className="flex w-max min-w-full gap-1">
         {PLAYER_TABS.map(([value, label], index) => (
           <button key={value} ref={(element) => { refs.current[index] = element; }}

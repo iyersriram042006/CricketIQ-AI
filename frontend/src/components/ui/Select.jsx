@@ -19,7 +19,7 @@ function Select({
   const selectId = id ?? autoId;
 
   const selectControl = (
-    <div className="relative inline-flex items-center">
+    <div className="relative inline-flex max-w-full self-start items-center">
       <select
         id={selectId}
         name={name}

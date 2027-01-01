@@ -41,6 +41,7 @@ describe("Player form and consistency analytics", () => {
     expect(BATTING_FORM_FIXTURE.at(-1).rolling_10).toBeNull();
     expect(BATTING_FORM_FIXTURE[0].rolling_10.mean_runs_per_innings).toBe(30);
     expect(within(recent).getByRole("img", { name: /Chronological batting innings/ })).toBeInTheDocument();
+    expect(within(recent).getByRole("list", { name: "Chart series" })).toHaveTextContent("Individual runsRolling five meanRolling ten mean");
     const table = within(recent).getByRole("region", { name: "Detailed form innings" });
     expect(within(table).getByText("Not out")).toBeInTheDocument();
     expect(within(table).getAllByRole("link", { name: "Scorecard" })[0]).toHaveAttribute("href", "/matches/1012");
@@ -72,6 +73,7 @@ describe("Player form and consistency analytics", () => {
     const calls = mockApi(); renderForm(); await screen.findByRole("heading", { name: "Player Form & Consistency" });
     await userEvent.selectOptions(screen.getByLabelText("Form role"), "bowling");
     expect(await screen.findByRole("img", { name: /Chronological bowling innings/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Chart series" })).toHaveTextContent("Individual wicketsRolling five meanRolling ten mean");
     const recent = screen.getByRole("region", { name: "Recent form" }); expect(within(recent).getAllByText("0.0").length).toBeGreaterThan(0);
     const consistency = screen.getByRole("region", { name: "Consistency" });
     expect(within(consistency).getByText("5.05")).toBeInTheDocument(); expect(within(consistency).getByText("Economy sample size")).toBeInTheDocument();

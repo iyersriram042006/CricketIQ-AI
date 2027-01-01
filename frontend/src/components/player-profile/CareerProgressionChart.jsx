@@ -82,7 +82,7 @@ function CareerProgressionChart({ section, onRetry }) {
               margin={{ top: 12, right: 16, left: 4, bottom: 24 }}
             >
               <CartesianGrid {...gridProps} />
-              <XAxis dataKey="match" {...xAxisProps} />
+              <XAxis dataKey="match" {...xAxisProps} interval="preserveStartEnd" minTickGap={40} />
               <YAxis {...yAxisProps} />
               <Tooltip {...tooltipProps} />
               <Line

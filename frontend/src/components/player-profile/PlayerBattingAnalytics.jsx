@@ -7,6 +7,7 @@ import { usePlayerAnalyticsSection } from "../../hooks/usePlayerAnalyticsSection
 import { CHART_SERIES_COLORS, getChartAxisProps, getChartGridProps, getChartTooltipProps } from "../../utils/chartTheme";
 import { formatNumber, formatStat } from "../../utils/errors";
 import BattingInningsHistory from "./BattingInningsHistory";
+import { positionBasisLabel } from "./positionLabels";
 import { formatScore, seasonOrder, validDismissals, validInningsTypes, validOpponents, validPositions, validSeasons, validVenues } from "./battingContracts";
 
 const metric = (value) => typeof value === "number" ? formatNumber(value) : formatStat(value);
@@ -65,13 +66,13 @@ function PositionSection({ section, retry }) {
   const largest = Math.max(1, ...rows.map((row) => row.runs));
   const label = (row) => row.attribution_status === "ambiguous" ? "Ambiguous position" : row.batting_position === null ? "Unspecified position" : `Position ${row.batting_position}`;
   return <DataSection title="Batting Position Analysis" description="Exact positions remain separate from ambiguous attribution" section={section} retry={retry} empty={rows.length === 0}>
-    <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+    <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
       <div role="img" aria-label="Bars showing runs by exact batting position, with ambiguous positions separate" className="space-y-3">{rows.map((row, index) => <div key={`${row.attribution_status}-${row.batting_position ?? "null"}-${index}`}>
         <div className="flex justify-between gap-2 text-sm"><span>{label(row)}</span><span className="font-mono">{metric(row.runs)}</span></div>
         <div className="mt-1 h-2 rounded-full bg-surface-container"><div className="h-2 rounded-full bg-primary" style={{ width: `${100 * row.runs / largest}%` }} /></div>
       </div>)}</div>
       <Table label="Batting position statistics" rows={rows} columns={[
-        ["Position", (row) => <>{label(row)}<span className="block text-xs text-muted">{row.attribution_bases.join(", ")}</span></>],
+        ["Position", (row) => <>{label(row)}<span className="block text-xs text-muted">{row.attribution_bases.map(positionBasisLabel).join(", ")}</span></>],
         ["Innings", (row) => metric(row.innings)], ["Runs", (row) => metric(row.runs)],
         ["Average", (row) => formatStat(row.average)], ["Strike rate", (row) => formatStat(row.strike_rate)],
       ]} />
@@ -155,8 +156,8 @@ export default function PlayerBattingAnalytics({ base, overview }) {
     </Card>
     <SeasonSection section={seasons} retry={retrySeasons} />
     <PositionSection section={positions} retry={retryPositions} />
-    <div className="grid min-w-0 gap-6 xl:grid-cols-2"><DismissalSection section={dismissals} retry={retryDismissals} /><InningsTypeSection section={inningsTypes} retry={retryInningsTypes} /></div>
-    <div className="grid min-w-0 gap-6 xl:grid-cols-2"><OpponentVenueSection title="Opponent Performance" kind="opponent" section={opponents} retry={retryOpponents} /><OpponentVenueSection title="Venue Performance" kind="venue" section={venues} retry={retryVenues} /></div>
+    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2"><DismissalSection section={dismissals} retry={retryDismissals} /><InningsTypeSection section={inningsTypes} retry={retryInningsTypes} /></div>
+    <div className="grid min-w-0 items-start gap-6 xl:grid-cols-2"><OpponentVenueSection title="Opponent Performance" kind="opponent" section={opponents} retry={retryOpponents} /><OpponentVenueSection title="Venue Performance" kind="venue" section={venues} retry={retryVenues} /></div>
     <BattingInningsHistory base={base} includeShortened={includeShortened} seasons={seasons} opponents={opponents} venues={venues} dismissals={dismissals} />
     <Card as="section" variant="low" padding="md"><SectionHeader title="Statistical Context" /><p className="mt-2 text-sm text-on-surface-variant">Super Overs are excluded. Batting average is runs per dismissal; strike rate is runs per 100 balls faced. Boundary ball % uses fours plus sixes per ball faced; boundary run % uses boundary runs per total runs. Undefined ratios display an en dash (–). Ambiguous batting positions remain separate from confirmed positions.</p></Card>
   </div>;

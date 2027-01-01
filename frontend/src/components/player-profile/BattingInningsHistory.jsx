@@ -6,6 +6,7 @@ import ErrorBanner from "../ErrorBanner";
 import { Card, EmptyState, LoadingSkeleton, ResponsiveTable, SectionHeader, Select } from "../ui";
 import { formatNumber, formatStat, getApiErrorMessage, isCanceledError, isObjectArray } from "../../utils/errors";
 import { DISMISSAL_TYPES, formatScore, INNINGS_TYPES, validInningsRows } from "./battingContracts";
+import { positionBasisLabel } from "./positionLabels";
 
 const PAGE_SIZES = [25, 50, 100];
 const textFilter = (value) => typeof value === "string" && value.trim() && value.length <= 200 ? value : "";
@@ -106,7 +107,7 @@ export default function BattingInningsHistory({ base, includeShortened, seasons,
         <tbody className="divide-y divide-border-subtle">{view.rows.map((row) => <tr key={`${row.match_id}-${row.innings_number}`}>
           <td className="px-3 py-2 font-mono">{formatStat(row.match_date)}</td><td className="px-3 py-2">{formatStat(row.season)}</td>
           <td className="px-3 py-2">{row.opponent}</td><td className="px-3 py-2">{formatStat(row.venue)}</td>
-          <td className="px-3 py-2">{row.is_position_ambiguous ? "Ambiguous" : `Position ${row.batting_position}`}<span className="block text-xs text-muted">{row.batting_position_basis}</span></td>
+          <td className="px-3 py-2">{row.is_position_ambiguous ? "Ambiguous" : `Position ${row.batting_position}`}<span className="block text-xs text-muted">{positionBasisLabel(row.batting_position_basis)}</span></td>
           <td className="px-3 py-2 font-mono font-bold">{formatScore(row.runs, row.not_out)}{row.is_shortened_innings && <span className="ml-1 text-xs text-muted">Shortened</span>}</td>
           <td className="px-3 py-2 font-mono">{formatNumber(row.balls_faced)}</td><td className="px-3 py-2 font-mono">{formatNumber(row.fours)}</td><td className="px-3 py-2 font-mono">{formatNumber(row.sixes)}</td>
           <td className="px-3 py-2 font-mono">{formatStat(row.strike_rate)}</td><td className="px-3 py-2">{row.not_out ? "Not out" : formatStat(row.dismissal_type)}</td>

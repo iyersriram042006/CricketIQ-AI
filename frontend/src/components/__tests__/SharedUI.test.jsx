@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Inbox, Plus } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
@@ -123,6 +123,38 @@ describe("Shared UI primitives, identity helpers, and chart theme", () => {
     expect(select).toHaveValue("10");
     await user.selectOptions(select, "5");
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps compact, custom-width and disabled selects aligned with their own chevron", () => {
+    render(<div><Select label="Page size" inline value="25" onChange={() => {}} options={[{ value: "25", label: "25" }]} selectClassName="w-32" /><Select label="Disabled filter" value="all" disabled options={[{ value: "all", label: "All" }]} /></div>);
+    const pageSize = screen.getByRole("combobox", { name: "Page size" });
+    const control = pageSize.parentElement;
+    expect(control).toHaveClass("self-start", "max-w-full");
+    expect(control.querySelector("svg")).toHaveClass("absolute", "right-2.5");
+    expect(pageSize).toHaveClass("w-32");
+    expect(screen.getByRole("combobox", { name: "Disabled filter" })).toBeDisabled();
+  });
+
+  it("shows the table scroll hint only while its content overflows, including after resize", () => {
+    let observer;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback) { observer = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    let width = 300;
+    render(<ResponsiveTable label="Wide data"><table><tbody><tr><td>Data</td></tr></tbody></table></ResponsiveTable>);
+    const region = screen.getByRole("region", { name: "Wide data" });
+    Object.defineProperties(region, { clientWidth: { configurable: true, get: () => 300 }, scrollWidth: { configurable: true, get: () => width } });
+    act(() => observer());
+    expect(screen.queryByText(/Scroll table horizontally/)).not.toBeInTheDocument();
+    width = 900;
+    act(() => observer());
+    expect(screen.getByText(/Scroll table horizontally/)).toBeInTheDocument();
+    width = 300;
+    act(() => observer());
+    expect(screen.queryByText(/Scroll table horizontally/)).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it("renders LoadingSkeleton, EmptyState, ErrorBanner, and ResponsiveTable accessibly", async () => {
