@@ -259,9 +259,9 @@ describe("PlayerProfile analytics foundation", () => {
   });
   it("loads only shared overview responses for a direct unfinished tab", async () => {
     const { counts } = mockEndpoints();
-    renderProfile("/players/ba607b88?tab=bowling");
+    renderProfile("/players/ba607b88?tab=phases");
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });
-    expect(screen.getByRole("tab", { name: "Bowling" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Phases" })).toHaveAttribute("aria-selected", "true");
     expect(Object.keys(counts).sort()).toEqual([
       "/players/ba607b88/batting/overview",
       "/players/ba607b88/bowling/overview",

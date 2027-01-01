@@ -1,3 +1,5 @@
+import { validBowlingMetrics } from "./bowlingContracts";
+
 const count = (value) => Number.isInteger(value) && value >= 0;
 const ratio = (value) => value === null || (typeof value === "number" && Number.isFinite(value));
 const sameIdentity = (id, value) => value.player_id === id && typeof value.player_name === "string";
@@ -8,8 +10,9 @@ export const validBatting = (id) => (value) => sameIdentity(id, value)
   && (value.highest_score === null || count(value.highest_score))
   && (value.highest_score_not_out === null || typeof value.highest_score_not_out === "boolean");
 export const validBowling = (id) => (value) => sameIdentity(id, value)
-  && ["matches_bowled", "wickets"].every((key) => count(value[key]))
-  && typeof value.overs === "string" && ratio(value.economy)
-  && (value.best_bowling === null || typeof value.best_bowling === "string");
+  && count(value.matches) && validBowlingMetrics(value)
+  && ["best_wickets", "best_runs_conceded", "best_legal_balls", "best_match_id"].every((key) => value[key] === null || count(value[key]))
+  && (value.best_overs === null || (typeof value.best_overs === "string" && /^\d+\.[0-5]$/.test(value.best_overs)))
+  && (value.best_bowling === null || (typeof value.best_bowling === "string" && /^\d+\/\d+$/.test(value.best_bowling)));
 export const validFielding = (id) => (value) => sameIdentity(id, value)
   && ["involvements_total", "catches_total", "stumpings_total", "run_outs_total"].every((key) => count(value[key]));

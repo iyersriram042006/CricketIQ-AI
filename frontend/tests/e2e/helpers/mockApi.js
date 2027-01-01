@@ -22,7 +22,8 @@ import {
   TOP_TEAMS_FIXTURE,
   VENUE_STATS_FIXTURE,
 } from "../../../src/test/fixtures.js";
-import { BATTING_OVERVIEW_FIXTURE, BOWLING_OVERVIEW_FIXTURE, FIELDING_OVERVIEW_FIXTURE, battingDetailFixture } from "../../../src/test/battingFixtures.js";
+import { BATTING_OVERVIEW_FIXTURE, FIELDING_OVERVIEW_FIXTURE, battingDetailFixture } from "../../../src/test/battingFixtures.js";
+import { BOWLING_ANALYTICS_OVERVIEW_FIXTURE, bowlingDetailFixture } from "../../../src/test/bowlingFixtures.js";
 
 export const MOCK_API_ORIGIN = "http://127.0.0.1:8000";
 export const APP_ORIGIN = "http://127.0.0.1:4173";
@@ -198,6 +199,8 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
 
     const battingDetail = battingDetailFixture(pathname);
     if (battingDetail) return fulfill(battingDetail.data, battingDetail.headers);
+    const bowlingDetail = bowlingDetailFixture(pathname);
+    if (bowlingDetail) return fulfill(bowlingDetail.data, bowlingDetail.headers);
 
     if (pathname === "/analytics/dashboard") return fulfill(DASHBOARD_FIXTURE);
     if (pathname === "/analytics/top-batters") {
@@ -240,7 +243,7 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
     }
 
     if (pathname === "/players/ba607b88/batting/overview") return fulfill(BATTING_OVERVIEW_FIXTURE);
-    if (pathname === "/players/ba607b88/bowling/overview") return fulfill(BOWLING_OVERVIEW_FIXTURE);
+    if (pathname === "/players/ba607b88/bowling/overview") return fulfill(BOWLING_ANALYTICS_OVERVIEW_FIXTURE);
     if (pathname === "/players/ba607b88/fielding/overview") return fulfill(FIELDING_OVERVIEW_FIXTURE);
     if (pathname === "/players/ba607b88/career") return fulfill(PLAYER_CAREER_FIXTURE);
     if (pathname === "/players/ba607b88/recent-innings") return fulfill(RECENT_INNINGS_FIXTURE);
