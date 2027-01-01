@@ -1,3 +1,4 @@
+import { formDetailFixture } from "../../test/formFixtures";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -18,7 +19,7 @@ function mockApi(overrides = {}) {
     if (p.endsWith("/batting/overview")) return Promise.resolve({ data: { ...BATTING_OVERVIEW_FIXTURE, player_id: id } });
     if (p.endsWith("/bowling/overview")) return Promise.resolve({ data: { ...BOWLING_OVERVIEW_FIXTURE, player_id: id } });
     if (p.endsWith("/fielding/overview")) return Promise.resolve({ data: { ...FIELDING_ANALYTICS_OVERVIEW_FIXTURE, player_id: id } });
-    const fixture = fieldingDetailFixture(p); if (fixture) return Promise.resolve({ ...fixture, data: Array.isArray(fixture.data) ? fixture.data : { ...fixture.data, player_id: id } });
+    const fixture = fieldingDetailFixture(p) ?? formDetailFixture(p); if (fixture) return Promise.resolve({ ...fixture, data: Array.isArray(fixture.data) ? fixture.data : { ...fixture.data, player_id: id } });
     throw new Error(`Unexpected ${url}`);
   }); return calls;
 }

@@ -1,3 +1,4 @@
+import { formDetailFixture } from "../../test/formFixtures";
 import { act, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -73,7 +74,7 @@ function mockEndpoints(overrides = {}) {
     counts[url] = (counts[url] ?? 0) + 1;
     signals[url] = config.signal;
     if (overrides[url]) return overrides[url](counts[url], config.signal);
-    const detail = battingDetailFixture(url);
+    const detail = battingDetailFixture(url) ?? formDetailFixture(url);
     if (detail) return Promise.resolve(detail);
     const id = decodeURIComponent(url.split("/")[2]);
     const data = url.endsWith("/batting/overview") ? { ...batting, player_id: id }
@@ -156,7 +157,7 @@ describe("PlayerProfile analytics foundation", () => {
     expect(rowFor("Chennai Super Kings")).not.toHaveTextContent("12*");
     expect(within(rowFor("Chennai Super Kings")).getAllByText("–")).toHaveLength(2);
   });
-  it("supports invalid tabs, keyboard selection and browser history without detailed requests", async () => {
+  it("supports invalid tabs, keyboard selection and browser history without unrelated detailed requests", async () => {
     const { counts } = mockEndpoints();
     renderProfile("/players/ba607b88?tab=invalid");
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });
@@ -166,12 +167,12 @@ describe("PlayerProfile analytics foundation", () => {
     await userEvent.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name: "Batting" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("tab", { name: "Form & Consistency" }));
-    expect(screen.getByRole("tabpanel")).toHaveTextContent("coming in a later step");
+    expect(await screen.findByRole("heading", { name: "Player Form & Consistency" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back history" }));
     expect(screen.getByRole("tab", { name: "Batting" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("button", { name: "Forward history" }));
     expect(screen.getByRole("tab", { name: "Form & Consistency" })).toHaveAttribute("aria-selected", "true");
-    expect(Object.keys(counts).every((url) => !/matchups|phases|form|\/bowling\/|\/fielding\//.test(url) || /\/(bowling|fielding)\/overview$/.test(url))).toBe(true);
+    expect(Object.keys(counts).every((url) => !/matchups|phases|\/bowling\/form|\/bowling\/consistency/.test(url))).toBe(true);
   });
   it("isolates bowling failures and retries while preserving zero and null", async () => {
     const { counts } = mockEndpoints({
@@ -257,18 +258,20 @@ describe("PlayerProfile analytics foundation", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "V Kohli" })).toBeInTheDocument();
     expect(counts["/players/ba607b88/batting/overview"]).toBe(2);
   });
-  it("loads only shared overview responses for a direct unfinished tab", async () => {
+  it("loads shared overviews plus only the selected form and consistency role", async () => {
     const { counts } = mockEndpoints();
     renderProfile("/players/ba607b88?tab=form");
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });
     expect(screen.getByRole("tab", { name: "Form & Consistency" })).toHaveAttribute("aria-selected", "true");
-    expect(Object.keys(counts).sort()).toEqual([
+    await waitFor(() => expect(Object.keys(counts).sort()).toEqual([
+      "/players/ba607b88/batting/consistency?include_shortened=true",
+      "/players/ba607b88/batting/form?limit=10&include_shortened=true",
       "/players/ba607b88/batting/overview",
       "/players/ba607b88/bowling/overview",
       "/players/ba607b88/fielding/overview",
-    ]);
+    ]));
   });
-  it("reuses bounded overview responses after returning from a placeholder tab", async () => {
+  it("reuses bounded overview responses after returning from form analytics", async () => {
     const { counts } = mockEndpoints();
     renderProfile();
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });

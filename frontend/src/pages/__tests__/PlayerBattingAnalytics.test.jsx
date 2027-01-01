@@ -1,3 +1,4 @@
+import { formDetailFixture } from "../../test/formFixtures";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
@@ -24,7 +25,7 @@ function mockApi(overrides = {}) {
     if (path.endsWith("/batting/overview")) return Promise.resolve({ data: { ...BATTING_OVERVIEW_FIXTURE, player_id: id } });
     if (path.endsWith("/bowling/overview")) return Promise.resolve({ data: { ...BOWLING_OVERVIEW_FIXTURE, player_id: id } });
     if (path.endsWith("/fielding/overview")) return Promise.resolve({ data: { ...FIELDING_OVERVIEW_FIXTURE, player_id: id } });
-    const detail = battingDetailFixture(path);
+    const detail = battingDetailFixture(path) ?? formDetailFixture(path);
     if (detail) return Promise.resolve(detail);
     throw new Error(`Unexpected API URL: ${url}`);
   });

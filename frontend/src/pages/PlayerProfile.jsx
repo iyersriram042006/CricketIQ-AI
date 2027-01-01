@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import ErrorBanner from "../components/ErrorBanner";
 import PlayerAnalyticsTabs from "../components/player-profile/PlayerAnalyticsTabs";
-import { PLAYER_TABS } from "../components/player-profile/analyticsTabOptions";
 import { usePlayerTab } from "../components/player-profile/usePlayerTab";
 import { validBatting, validBowling, validFielding } from "../components/player-profile/overviewValidation";
 import PlayerOverview from "../components/player-profile/PlayerOverview";
@@ -11,8 +10,9 @@ import PlayerBowlingAnalytics from "../components/player-profile/PlayerBowlingAn
 import PlayerFieldingAnalytics from "../components/player-profile/PlayerFieldingAnalytics";
 import PlayerMatchupsAnalytics from "../components/player-profile/PlayerMatchupsAnalytics";
 import PlayerPhasesAnalytics from "../components/player-profile/PlayerPhasesAnalytics";
+import PlayerFormConsistencyAnalytics from "../components/player-profile/PlayerFormConsistencyAnalytics";
 import PlayerProfileHeader from "../components/player-profile/PlayerProfileHeader";
-import { Card, EmptyState, LoadingSkeleton } from "../components/ui";
+import { EmptyState, LoadingSkeleton } from "../components/ui";
 import { usePlayerAnalyticsSection } from "../hooks/usePlayerAnalyticsSection";
 
 function PlayerProfileContent({ playerId }) {
@@ -34,7 +34,7 @@ function PlayerProfileContent({ playerId }) {
     <PlayerProfileHeader playerId={playerId} batting={batting} bowling={bowling} fielding={fielding} />
     <PlayerAnalyticsTabs tab={tab} onSelect={selectTab} />
     <div role="tabpanel" id="player-tab-panel" aria-labelledby={`player-tab-${tab}`} className="min-w-0 focus-visible:outline-2 focus-visible:outline-focus-ring" tabIndex={0}>
-      {tab === "overview" ? <PlayerOverview base={base} batting={batting} bowling={bowling} fielding={fielding} retryBowling={retryBowling} retryFielding={retryFielding} /> : tab === "batting" ? <PlayerBattingAnalytics base={base} overview={batting.data} /> : tab === "bowling" ? bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling overview..." /> : bowling.error ? <ErrorBanner message={bowling.error} onRetry={retryBowling} /> : <PlayerBowlingAnalytics base={base} overview={bowling.data} /> : tab === "fielding" ? fielding.loading ? <LoadingSkeleton variant="card" label="Loading fielding overview..." /> : fielding.error ? <ErrorBanner message={fielding.error} onRetry={retryFielding} /> : <PlayerFieldingAnalytics base={base} overview={fielding.data} /> : tab === "matchups" ? batting.data?.innings === 0 && bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling activity..." /> : <PlayerMatchupsAnalytics base={base} batting={batting} bowling={bowling} /> : tab === "phases" ? batting.data?.innings === 0 && bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling activity..." /> : <PlayerPhasesAnalytics base={base} batting={batting} bowling={bowling} /> : <Card as="section" padding="lg"><h2 className="font-display text-xl font-bold text-on-surface">{PLAYER_TABS.find(([value]) => value === tab)?.[1]}</h2><p className="mt-2 text-sm text-on-surface-variant">Detailed analytics for this tab are coming in a later step. The Overview remains available.</p></Card>}
+      {tab === "overview" ? <PlayerOverview base={base} batting={batting} bowling={bowling} fielding={fielding} retryBowling={retryBowling} retryFielding={retryFielding} /> : tab === "batting" ? <PlayerBattingAnalytics base={base} overview={batting.data} /> : tab === "bowling" ? bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling overview..." /> : bowling.error ? <ErrorBanner message={bowling.error} onRetry={retryBowling} /> : <PlayerBowlingAnalytics base={base} overview={bowling.data} /> : tab === "fielding" ? fielding.loading ? <LoadingSkeleton variant="card" label="Loading fielding overview..." /> : fielding.error ? <ErrorBanner message={fielding.error} onRetry={retryFielding} /> : <PlayerFieldingAnalytics base={base} overview={fielding.data} /> : tab === "matchups" ? batting.data?.innings === 0 && bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling activity..." /> : <PlayerMatchupsAnalytics base={base} batting={batting} bowling={bowling} /> : tab === "phases" ? batting.data?.innings === 0 && bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling activity..." /> : <PlayerPhasesAnalytics base={base} batting={batting} bowling={bowling} /> : batting.data?.innings === 0 && bowling.loading ? <LoadingSkeleton variant="card" label="Loading bowling activity..." /> : <PlayerFormConsistencyAnalytics base={base} batting={batting} bowling={bowling} />}
     </div>
   </div>;
 }
