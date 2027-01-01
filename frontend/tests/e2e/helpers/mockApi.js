@@ -25,6 +25,7 @@ import {
 import { BATTING_OVERVIEW_FIXTURE, battingDetailFixture } from "../../../src/test/battingFixtures.js";
 import { BOWLING_ANALYTICS_OVERVIEW_FIXTURE, bowlingDetailFixture } from "../../../src/test/bowlingFixtures.js";
 import { FIELDING_ANALYTICS_OVERVIEW_FIXTURE, fieldingDetailFixture } from "../../../src/test/fieldingFixtures.js";
+import { advancedFixture } from "../../../src/test/advancedFixtures.js";
 
 export const MOCK_API_ORIGIN = "http://127.0.0.1:8000";
 export const APP_ORIGIN = "http://127.0.0.1:4173";
@@ -204,6 +205,8 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
     if (bowlingDetail) return fulfill(bowlingDetail.data, bowlingDetail.headers);
     const fieldingDetail = fieldingDetailFixture(pathname);
     if (fieldingDetail) return fulfill(fieldingDetail.data, fieldingDetail.headers);
+    const advanced = advancedFixture(pathname);
+    if (advanced) return fulfill(advanced.data, advanced.headers);
 
     if (pathname === "/analytics/dashboard") return fulfill(DASHBOARD_FIXTURE);
     if (pathname === "/analytics/top-batters") {

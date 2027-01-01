@@ -259,9 +259,9 @@ describe("PlayerProfile analytics foundation", () => {
   });
   it("loads only shared overview responses for a direct unfinished tab", async () => {
     const { counts } = mockEndpoints();
-    renderProfile("/players/ba607b88?tab=phases");
+    renderProfile("/players/ba607b88?tab=form");
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });
-    expect(screen.getByRole("tab", { name: "Phases" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Form & Consistency" })).toHaveAttribute("aria-selected", "true");
     expect(Object.keys(counts).sort()).toEqual([
       "/players/ba607b88/batting/overview",
       "/players/ba607b88/bowling/overview",
@@ -272,7 +272,7 @@ describe("PlayerProfile analytics foundation", () => {
     const { counts } = mockEndpoints();
     renderProfile();
     await screen.findByRole("heading", { level: 2, name: "V Kohli" });
-    await userEvent.click(screen.getByRole("tab", { name: "Phases" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Form & Consistency" }));
     await userEvent.click(screen.getByRole("tab", { name: "Overview" }));
     expect(counts["/players/ba607b88/batting/overview"]).toBe(1);
     expect(counts["/players/ba607b88/bowling/overview"]).toBe(1);

@@ -187,7 +187,7 @@ describe("Player batting analytics", () => {
     const calls = mockApi(Object.fromEntries(detailedSuffixes.map((suffix) => [path(suffix), () => new Promise(() => {})])));
     renderBatting();
     await screen.findByRole("heading", { name: "Season-Wise Batting Performance" });
-    await userEvent.click(screen.getByRole("tab", { name: "Phases" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Form & Consistency" }));
     const detailed = calls.filter(({ url }) => detailedSuffixes.some((suffix) => url.startsWith(path(suffix) + "?")));
     expect(detailed).toHaveLength(7);
     expect(detailed.every(({ signal }) => signal.aborted)).toBe(true);

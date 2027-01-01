@@ -97,7 +97,7 @@ describe("Player bowling analytics", () => {
   it("aborts all detail requests on tab exit and ignores stale filtered responses", async () => {
     const pending = createDeferred(); const calls = mockApi(Object.fromEntries(suffixes.map((suffix) => [path(suffix), () => pending.promise])));
     renderBowling(); await screen.findByRole("heading", { name: "Season-Wise Bowling Performance" });
-    await userEvent.click(screen.getByRole("tab", { name: "Phases" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Form & Consistency" }));
     const detailed = calls.filter(({ url }) => suffixes.some((suffix) => url.startsWith(path(suffix) + "?")));
     expect(detailed).toHaveLength(8); expect(detailed.every(({ signal }) => signal.aborted)).toBe(true);
     await act(async () => pending.resolve({ data: BOWLING_SEASONS_FIXTURE }));

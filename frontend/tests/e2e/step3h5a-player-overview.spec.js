@@ -13,7 +13,7 @@ for (const theme of ["light", "dark", "system"]) {
       await expect(page.getByText("113*")).toBeVisible();
       await expect(page.getByRole("img", { name: /Line chart showing cumulative career runs/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-      await page.getByRole("tab", { name: "Phases" }).click();
+      await page.getByRole("tab", { name: "Form & Consistency" }).click();
       await expect(page.getByRole("tabpanel")).toContainText("coming in a later step");
       expect(api.requests.some((request) => /\/phases|\/matchups|\/form/.test(request.path))).toBe(false);
       api.assertClean();

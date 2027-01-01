@@ -68,7 +68,7 @@ describe("Player fielding analytics", () => {
   });
   it("aborts details on tab exit and ignores late responses", async () => {
     const pending = createDeferred(); const calls = mockApi(Object.fromEntries(suffixes.map((s) => [path(s), () => pending.promise]))); renderFielding(); await screen.findByRole("heading", { name: "Season-Wise Fielding Performance" });
-    await userEvent.click(screen.getByRole("tab", { name: "Phases" })); const detail = calls.filter(({ url }) => suffixes.some((s) => url.startsWith(path(s) + "?"))); expect(detail).toHaveLength(5); expect(detail.every(({ signal }) => signal.aborted)).toBe(true);
+    await userEvent.click(screen.getByRole("tab", { name: "Form & Consistency" })); const detail = calls.filter(({ url }) => suffixes.some((s) => url.startsWith(path(s) + "?"))); expect(detail).toHaveLength(5); expect(detail.every(({ signal }) => signal.aborted)).toBe(true);
     await act(async () => pending.resolve({ data: FIELDING_SEASONS_FIXTURE })); expect(screen.queryByRole("region", { name: "Season fielding statistics" })).not.toBeInTheDocument();
   });
   it("switches player without leaking previous responses", async () => {
