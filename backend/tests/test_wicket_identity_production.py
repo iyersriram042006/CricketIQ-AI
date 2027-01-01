@@ -10,7 +10,7 @@ import backfill_wicket_identity_from_raw as module
 
 HOST = "ep-safe-123.us-east-2.aws.neon.tech"
 URL = f"postgresql://neondb_owner:dummy-secret@{HOST}:5432/neondb?sslmode=verify-full"
-IDENTITY = ("neondb", "neondb_owner", 5432, True)
+IDENTITY = ("neondb", "neondb_owner", 5432)
 SETTINGS = {"host": HOST, "port": "5432", "dbname": "neondb", "user": "neondb_owner", "sslmode": "verify-full"}
 
 
@@ -68,9 +68,10 @@ def test_libpq_target_overrides_are_rejected(key, monkeypatch):
         module.validate_production_url(URL, HOST)
 
 
-def mock_connection(monkeypatch, *, settings=None, identity=IDENTITY):
+def mock_connection(monkeypatch, *, settings=None, identity=IDENTITY, ssl_in_use=True):
     conn = MagicMock()
     conn.get_dsn_parameters.return_value = SETTINGS if settings is None else settings
+    conn.info.ssl_in_use = ssl_in_use
     conn.cursor.return_value.__enter__.return_value.fetchone.return_value = identity
     connect = MagicMock(return_value=conn)
     monkeypatch.setattr(module.psycopg2, "connect", connect)
@@ -83,22 +84,31 @@ def test_connected_production_identity_and_tls_verified_before_backfill(monkeypa
     connect.assert_called_once_with(URL, connect_timeout=20)
     query = conn.cursor.return_value.__enter__.return_value.execute.call_args.args[0]
     assert "current_database()" in query and "current_user" in query
-    assert "inet_server_port()" in query and "pg_stat_ssl" in query
+    assert "inet_server_port()" in query and "pg_stat_ssl" not in query
+    assert conn.info.ssl_in_use is True
     conn.rollback.assert_called_once()
     conn.close.assert_not_called()
 
 
 @pytest.mark.parametrize("identity", [
-    ("wrong", "neondb_owner", 5432, True),
-    ("neondb", "wrong", 5432, True),
-    ("neondb", "neondb_owner", 5433, True),
-    ("neondb", "neondb_owner", 5432, False),
+    ("wrong", "neondb_owner", 5432),
+    ("neondb", "wrong", 5432),
+    ("neondb", "neondb_owner", 5433),
     None,
 ])
 def test_connected_identity_mismatch_closes_connection(identity, monkeypatch):
     conn, _ = mock_connection(monkeypatch, identity=identity)
-    with pytest.raises(RuntimeError, match="identity or TLS"):
+    with pytest.raises(RuntimeError, match="identity"):
         module.connect_production_target(URL, HOST)
+    conn.close.assert_called_once()
+
+
+@pytest.mark.parametrize("ssl_in_use", [False, None])
+def test_client_tls_must_be_explicitly_true(ssl_in_use, monkeypatch):
+    conn, _ = mock_connection(monkeypatch, ssl_in_use=ssl_in_use)
+    with pytest.raises(RuntimeError, match="client connection is not using TLS"):
+        module.connect_production_target(URL, HOST)
+    conn.cursor.assert_not_called()
     conn.close.assert_called_once()
 
 

@@ -148,14 +148,13 @@ def connect_production_target(raw_url: str, expected_host: str):
             or any(settings.get(key) for key in ("hostaddr", "service", "options"))
         ):
             raise RuntimeError("Effective production connection settings do not match the approved target.")
+        if conn.info.ssl_in_use is not True:
+            raise RuntimeError("Production client connection is not using TLS.")
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT current_database(), current_user, inet_server_port(), s.ssl "
-                "FROM pg_stat_ssl s WHERE s.pid = pg_backend_pid()"
-            )
+            cur.execute("SELECT current_database(), current_user, inet_server_port()")
             row = cur.fetchone()
-        if row != ("neondb", "neondb_owner", 5432, True):
-            raise RuntimeError("Connected production database identity or TLS status does not match the approved target.")
+        if row != ("neondb", "neondb_owner", 5432):
+            raise RuntimeError("Connected production database identity does not match the approved target.")
         conn.rollback()
         return conn
     except Exception:
