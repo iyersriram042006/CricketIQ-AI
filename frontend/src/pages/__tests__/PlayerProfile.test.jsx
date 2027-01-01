@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import api from "../../services/api";
 import PlayerProfile from "../PlayerProfile";
 import { battingDetailFixture } from "../../test/battingFixtures";
+import { fieldingDetailFixture } from "../../test/fieldingFixtures";
 import { PLAYER_CAREER_FIXTURE, CAREER_PROGRESSION_FIXTURE, RECENT_INNINGS_FIXTURE, SEASON_STATS_FIXTURE, OPPONENTS_FIXTURE, VENUE_STATS_FIXTURE, createAxiosError, createDeferred } from "../../test/fixtures";
 import { buildCareerProgression } from "../../utils/playerProgression";
 
@@ -74,7 +75,7 @@ function mockEndpoints(overrides = {}) {
     counts[url] = (counts[url] ?? 0) + 1;
     signals[url] = config.signal;
     if (overrides[url]) return overrides[url](counts[url], config.signal);
-    const detail = battingDetailFixture(url) ?? formDetailFixture(url);
+    const detail = battingDetailFixture(url) ?? fieldingDetailFixture(url) ?? formDetailFixture(url);
     if (detail) return Promise.resolve(detail);
     const id = decodeURIComponent(url.split("/")[2]);
     const data = url.endsWith("/batting/overview") ? { ...batting, player_id: id }
@@ -99,6 +100,31 @@ function renderProfile(route = "/players/ba607b88") {
 }
 
 describe("PlayerProfile analytics foundation", () => {
+  it("keeps a content-shaped fielding profile while the batting identity request is pending", async () => {
+    const pending = createDeferred();
+    mockEndpoints({ "/players/ba607b88/batting/overview": () => pending.promise });
+    renderProfile("/players/ba607b88?tab=fielding");
+    const loading = screen.getByTestId("player-profile-loading");
+    expect(loading).toHaveTextContent("Loading player profile...");
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("tablist", { name: "Player analytics" })).not.toBeInTheDocument();
+    await act(async () => pending.resolve({ data: batting }));
+    expect(await screen.findByRole("heading", { name: "Career Fielding Summary" })).toBeInTheDocument();
+    expect(screen.queryByTestId("player-profile-loading")).not.toBeInTheDocument();
+  });
+
+  it("keeps the fielding panel shaped while its independent overview request is pending", async () => {
+    const pending = createDeferred();
+    mockEndpoints({ "/players/ba607b88/fielding/overview": () => pending.promise });
+    renderProfile("/players/ba607b88?tab=fielding");
+    expect(await screen.findByRole("heading", { name: "V Kohli" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Fielding" })).toHaveAttribute("aria-selected", "true");
+    const loading = within(screen.getByRole("tabpanel", { name: "Fielding" })).getByTestId("player-profile-loading");
+    expect(loading).toHaveTextContent("Loading fielding overview...");
+    expect(loading.querySelectorAll("[aria-hidden='true'] .rounded-lg").length).toBeGreaterThan(6);
+    await act(async () => pending.resolve({ data: fielding }));
+    expect(await screen.findByRole("heading", { name: "Career Fielding Summary" })).toBeInTheDocument();
+  });
   it("renders the overview, legacy summaries and preserved splits on demand", async () => {
     const { counts } = mockEndpoints();
     renderProfile();

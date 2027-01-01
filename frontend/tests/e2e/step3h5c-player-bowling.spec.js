@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { installMockApi } from "./helpers/mockApi.js";
+
+async function expectValidDefinitionLists(page, heading, label) {
+  await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  await expect(page.locator("dt").filter({ hasText: label })).toHaveCount(1);
+
+  const audit = await new AxeBuilder({ page })
+    .withRules(["definition-list", "dlitem"])
+    .analyze();
+
+  expect(audit.violations).toEqual([]);
+}
+
 
 for (const theme of ["light", "dark"]) {
   for (const width of [390, 768, 1440]) {
@@ -12,6 +25,7 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByRole("heading", { name: "Career Bowling Summary" })).toBeVisible();
       await expect(page.getByRole("img", { name: /wickets on the left axis and economy on the right axis/ })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Detailed Bowling Innings History" })).toBeVisible();
+      await expectValidDefinitionLists(page, "Bowling Discipline", "Legal delivery %");
       await expect(page.getByRole("region", { name: "Detailed bowling innings" }).getByText("Shortened")).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await page.getByRole("region", { name: "Bowling innings history" }).getByText("Innings filters").click();

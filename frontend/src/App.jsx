@@ -18,12 +18,12 @@ const TeamComparison = lazy(() => import("./pages/TeamComparison"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 function AppRoutes() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   return (
     <Layout>
       <RouteErrorBoundary key={pathname}>
-        <Suspense fallback={<RouteFallback />}>
+        <Suspense fallback={<RouteFallback pathname={pathname} search={search} />}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/players" element={<Players />} />

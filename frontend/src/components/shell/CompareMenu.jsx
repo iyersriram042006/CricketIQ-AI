@@ -89,7 +89,7 @@ function CompareMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls="desktop-compare-menu"
+        aria-controls={open ? "desktop-compare-menu" : undefined}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleTriggerKeyDown}
         className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-semibold transition-colors duration-[var(--ciq-duration-state)] ${

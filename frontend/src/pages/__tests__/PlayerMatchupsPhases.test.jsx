@@ -72,6 +72,20 @@ describe("Matchups and phases analytics", () => {
     expect(calls.filter(({ url }) => url === battingPhases)).toHaveLength(1);
     expect(calls.some(({ url }) => url.startsWith(bowlingPhases) || url.includes("include_shortened") || url.includes("/matchups"))).toBe(false);
   });
+  it("reserves the phase cohort and comparison layout during a delayed phase response", async () => {
+    const pending = createDeferred();
+    const calls = mockApi({ [battingPhases]: () => pending.promise });
+    renderProfile("/players/ba607b88?tab=phases");
+    expect(await screen.findByRole("heading", { name: "Phase-wise Performance" })).toBeInTheDocument();
+    const loading = screen.getByText("Loading phase analytics...").closest('[role="status"]');
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(loading.querySelectorAll("[aria-hidden='true'] .rounded-lg").length).toBeGreaterThan(3);
+    expect(screen.getByRole("heading", { name: "Statistical Context" })).toBeInTheDocument();
+    expect(calls.filter(({ url }) => url === battingPhases)).toHaveLength(1);
+    await act(async () => pending.resolve({ data: BATTING_PHASES_FIXTURE }));
+    expect(await screen.findByRole("heading", { name: "Eligible full-20-over innings cohort" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading phase analytics...")).not.toBeInTheDocument();
+  });
   it("switches phase role and sends only supported season parameter", async () => {
     const calls = mockApi(); renderProfile("/players/ba607b88?tab=phases&phase_season=2025"); await screen.findByRole("heading", { name: "Phase-wise Performance" });
     await userEvent.selectOptions(screen.getByLabelText("Phase role"), "bowling");

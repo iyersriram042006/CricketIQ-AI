@@ -25,7 +25,7 @@ export default function PlayerAnalyticsTabs({ tab, onSelect }) {
     refs.current[next]?.focus({ preventScroll: true });
   };
   return (
-    <div ref={stripRef} className="min-w-0 max-w-full overflow-x-auto border-b border-border-subtle" aria-label="Player analytics navigation">
+    <div ref={stripRef} className="min-w-0 max-w-full overflow-x-auto border-b border-border-subtle">
       <div role="tablist" aria-label="Player analytics" className="flex w-max min-w-full gap-1">
         {PLAYER_TABS.map(([value, label], index) => (
           <button key={value} ref={(element) => { refs.current[index] = element; }}

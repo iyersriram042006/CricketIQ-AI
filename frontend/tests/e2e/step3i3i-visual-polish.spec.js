@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
 
 async function expectTabInsideStrip(page, name) {
-  const strip = page.getByLabel("Player analytics navigation");
+  const strip = page.getByRole("tablist", { name: "Player analytics", exact: true }).locator("xpath=..");
   const tab = page.getByRole("tab", { name });
   await expect(tab).toHaveAttribute("aria-selected", "true");
   await expect.poll(async () => {

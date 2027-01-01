@@ -37,7 +37,7 @@ function PlayerProfileHeader({ batting, bowling, fielding, playerId }) {
         </div>
         <div className="flex min-w-0 flex-col gap-3">
           <p className="rounded-lg border border-border-subtle bg-surface-low px-4 py-2 text-sm text-on-surface-variant">Squad-listed matches <strong className="ml-2 font-mono text-xl text-on-surface">{formatNumber(player?.matches)}</strong></p>
-          <div className="flex flex-wrap gap-2" aria-label="Recorded activity">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Recorded activity">
             <Availability label="Batting" section={batting} active={player?.innings > 0} />
             <Availability label="Bowling" section={bowling} active={bowling.data?.matches_bowled > 0} />
             <Availability label="Fielding" section={fielding} active={fielding.data?.involvements_total > 0} />

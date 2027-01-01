@@ -20,6 +20,21 @@ describe("Route splitting fallback and error boundary", () => {
     expect(screen.getByText("Loading page...")).toBeInTheDocument();
   });
 
+  it("uses a profile-shaped route fallback for direct player tabs", () => {
+    render(<RouteFallback pathname="/players/ba607b88" search="?tab=fielding" />);
+    const loading = screen.getByTestId("player-profile-loading");
+    expect(loading).toHaveAttribute("data-loading-tab", "fielding");
+    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(loading).toHaveTextContent("Loading player profile...");
+    expect(loading.querySelectorAll("[aria-hidden='true'] .rounded-lg").length).toBeGreaterThan(6);
+    expect(screen.queryByText("Loading page content...")).not.toBeInTheDocument();
+  });
+
+  it("uses the overview shape for an unsupported direct tab value", () => {
+    render(<RouteFallback pathname="/players/ba607b88" search="?tab=unknown" />);
+    expect(screen.getByTestId("player-profile-loading")).toHaveAttribute("data-loading-tab", "overview");
+  });
+
   it("classifies dynamic import failures as chunk load errors", () => {
     expect(isChunkLoadError({ name: "ChunkLoadError", message: "boom" })).toBe(true);
     expect(
