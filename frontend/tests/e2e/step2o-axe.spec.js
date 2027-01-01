@@ -3,6 +3,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
+import { expectRouteMarker } from "./helpers/profileMarker.js";
 
 const REPORT_DIR = path.resolve(
   process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/step2o-release-candidate",
@@ -103,7 +104,7 @@ test.describe("Step 2O.1 axe-core WCAG 2.0/2.1/2.2 A/AA accessibility audit", ()
 
       for (const route of ROUTES) {
         await page.goto(route.path);
-        await expect(page.getByText(route.marker).first()).toBeVisible();
+        await expectRouteMarker(page, route);
         await page.evaluate(() => document.fonts.ready);
 
         const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
@@ -331,7 +332,7 @@ test.describe("Step 2O.1 axe-core WCAG 2.0/2.1/2.2 A/AA accessibility audit", ()
 
       for (const route of MOBILE_ROUTES) {
         await page.goto(route.path);
-        await expect(page.getByText(route.marker).first()).toBeVisible();
+        await expectRouteMarker(page, route);
         await page.evaluate(() => document.fonts.ready);
 
         const summary = summarizeAxe(

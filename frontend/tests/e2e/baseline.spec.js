@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
+import { expectRouteMarker } from "./helpers/profileMarker.js";
 
 const ALL_ROUTES = [
   {
@@ -73,13 +74,13 @@ test.describe("Baseline functional E2E regression suite", () => {
       await expect(
         page.getByRole("heading", { level: 1, name: route.heading }),
       ).toBeVisible();
-      await expect(page.getByText(route.marker).first()).toBeVisible();
+      await expectRouteMarker(page, route);
 
       await page.reload();
       await expect(
         page.getByRole("heading", { level: 1, name: route.heading }),
       ).toBeVisible();
-      await expect(page.getByText(route.marker).first()).toBeVisible();
+      await expectRouteMarker(page, route);
 
       apiSpy.assertClean();
     });
@@ -275,6 +276,8 @@ test.describe("Baseline functional E2E regression suite", () => {
     await page.goto("/players/ba607b88");
     await expect(page.getByText("Loading season statistics...")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "V Kohli" })).toBeVisible();
+    await page.getByRole("button", { name: "Show opponent and venue statistics" }).click();
+    await expect(page.getByRole("button", { name: "Hide opponent and venue statistics", expanded: true })).toBeVisible();
     await expect(page.getByText("No opponent statistics available.")).toBeVisible();
     await expect(page.getByText("Unable to load data. Please try again.")).toBeVisible();
     await expect(page.getByText("75*")).toBeVisible();
@@ -284,8 +287,8 @@ test.describe("Baseline functional E2E regression suite", () => {
     const venueCallsBefore = apiSpy.requests.filter(
       (r) => r.path === "/players/ba607b88/venues",
     ).length;
-    const careerCallsBefore = apiSpy.requests.filter(
-      (r) => r.path === "/players/ba607b88/career",
+    const overviewCallsBefore = apiSpy.requests.filter(
+      (r) => r.path === "/players/ba607b88/batting/overview",
     ).length;
 
     await page.getByRole("button", { name: "Retry" }).click();
@@ -295,8 +298,8 @@ test.describe("Baseline functional E2E regression suite", () => {
       apiSpy.requests.filter((r) => r.path === "/players/ba607b88/venues").length,
     ).toBe(venueCallsBefore + 1);
     expect(
-      apiSpy.requests.filter((r) => r.path === "/players/ba607b88/career").length,
-    ).toBe(careerCallsBefore);
+      apiSpy.requests.filter((r) => r.path === "/players/ba607b88/batting/overview").length,
+    ).toBe(overviewCallsBefore);
 
     expect(apiSpy.unexpectedRequests).toEqual([]);
     expect(apiSpy.pageErrors).toEqual([]);

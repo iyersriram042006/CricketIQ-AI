@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
-import { PLAYER_CAREER_FIXTURE, TEAM_PROFILE_FIXTURE } from "../../src/test/fixtures.js";
+import { expectRouteMarker } from "./helpers/profileMarker.js";
+import { TEAM_PROFILE_FIXTURE } from "../../src/test/fixtures.js";
+import { BATTING_OVERVIEW_FIXTURE } from "../../src/test/battingFixtures.js";
 
 const OUTPUT_ROOT = path.resolve(
   process.env.CIQ_SCREENSHOT_ROOT || "test-artifacts/step2o-release-candidate",
@@ -136,7 +138,10 @@ function evaluatePageA11y() {
 
   // 2. Headings
   const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")]
-    .filter(isVisible)
+    .filter((h) => {
+      const style = getComputedStyle(h);
+      return style.display !== "none" && style.visibility !== "hidden" && !h.closest('[aria-hidden="true"]');
+    })
     .map((h) => ({
       level: Number(h.tagName[1]),
       text: (h.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60),
@@ -445,7 +450,7 @@ test.describe("Step 2O final quality, accessibility, keyboard, visual & responsi
 
       for (const route of ROUTES) {
         await page.goto(route.path);
-        await expect(page.getByText(route.marker).first()).toBeVisible();
+        await expectRouteMarker(page, route);
         await page.evaluate(() => document.fonts.ready);
 
         const res = await page.evaluate(evaluatePageA11y);
@@ -655,8 +660,8 @@ test.describe("Step 2O final quality, accessibility, keyboard, visual & responsi
     const longTeam = "Royal Challengers Bengaluru Historical Franchise XI";
     const longApiSpy = await installMockApi(page2, {
       handler: async (req) => {
-        if (req.path === "/players/ba607b88/career") {
-          return { body: { ...PLAYER_CAREER_FIXTURE, player_name: longPlayer } };
+        if (req.path === "/players/ba607b88/batting/overview") {
+          return { body: { ...BATTING_OVERVIEW_FIXTURE, player_name: longPlayer } };
         }
         if (req.path.startsWith("/teams/") && !req.path.includes("/stats") && !req.path.includes("/bowlers") && !req.path.includes("/recent-form") && req.path !== "/teams" && req.path !== "/teams/compare" && req.path !== "/teams/search") {
           return { body: { ...TEAM_PROFILE_FIXTURE, team_name: longTeam } };
@@ -720,7 +725,7 @@ test.describe("Step 2O final quality, accessibility, keyboard, visual & responsi
 
         for (const route of ROUTES) {
           await page.goto(route.path);
-          await expect(page.getByText(route.marker).first()).toBeVisible();
+          await expectRouteMarker(page, route);
           await page.evaluate(() => document.fonts.ready);
 
           const m = await page.evaluate(() => {

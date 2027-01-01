@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
+import { expectRouteMarker } from "./helpers/profileMarker.js";
 
 const VIEWPORTS = [
   { width: 1440, height: 900, label: "1440x900" },
@@ -94,7 +95,7 @@ test.describe("Step 2M Comparisons — 10-route migration, zero-refetch theme sw
 
     for (const route of ALL_ROUTES) {
       await page.goto(route.path);
-      await expect(page.getByText(route.marker)).toBeVisible();
+      await expectRouteMarker(page, route);
       const hasWrapper = await page.evaluate(() =>
         Boolean(document.querySelector("#main-content")?.firstElementChild?.className?.includes("bg-slate-950")),
       );

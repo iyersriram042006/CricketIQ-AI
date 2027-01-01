@@ -63,10 +63,10 @@ describe("Matchups and phases analytics", () => {
     let attempts = 0; const calls = mockApi({ [battingMatchups]: () => ++attempts === 1 ? Promise.reject(createAxiosError(500)) : Promise.resolve(advancedFixture(battingMatchups)) }); renderProfile("/players/ba607b88?tab=matchups");
     await userEvent.click(await screen.findByRole("button", { name: "Retry" })); await waitFor(() => expect(attempts).toBe(2)); expect(calls.filter(({ url }) => url.startsWith(battingMatchups + "?"))).toHaveLength(2);
   });
-  it("loads only batting phases and labels dataset-wide cohort metadata", async () => {
+  it("loads only batting phases and labels player squad-listed match cohort metadata", async () => {
     const calls = mockApi(); renderProfile("/players/ba607b88?tab=phases");
     expect(await screen.findByRole("heading", { name: "Eligible full-20-over innings cohort" })).toBeInTheDocument();
-    expect(screen.getByText(/not just this player/)).toBeInTheDocument();
+    expect(screen.getByText(/These counts cover innings in matches where this player was squad-listed, within the selected season or across all seasons. They are not limited to innings in which the player batted or bowled./)).toBeInTheDocument();
     expect(screen.getByText("Powerplay trailing-zero expansion cases")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Detailed phase statistics" })).toBeInTheDocument();
     expect(calls.filter(({ url }) => url === battingPhases)).toHaveLength(1);

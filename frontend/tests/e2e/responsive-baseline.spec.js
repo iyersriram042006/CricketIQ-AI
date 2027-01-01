@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { test } from "@playwright/test";
 import { installMockApi } from "./helpers/mockApi.js";
+import { expectRouteMarker } from "./helpers/profileMarker.js";
 
 const VIEWPORTS = [
   { width: 1440, height: 900, label: "1440x900" },
@@ -50,7 +51,7 @@ test.describe("Baseline 4-viewport screenshots and overflow measurements", () =>
         const apiSpy = await installMockApi(page);
 
         await page.goto(route.path);
-        await expect(page.getByText(route.marker).first()).toBeVisible();
+        await expectRouteMarker(page, route);
         await page.waitForTimeout(150);
 
         const measurement = await page.evaluate(() => {

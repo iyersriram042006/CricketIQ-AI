@@ -19,8 +19,8 @@ function PlayerProfileHeader({ batting, bowling, fielding, playerId }) {
         </Link>
         <nav aria-label="Breadcrumb" className="min-w-0 max-w-full">
           <ol className="flex min-w-0 list-none flex-wrap items-center gap-x-1.5 gap-y-1 p-0 font-mono text-xs text-muted">
-            <li><Link to="/" className="hover:underline">Dashboard</Link></li><li aria-hidden="true">/</li>
-            <li><Link to="/players" className="hover:underline">Players</Link></li><li aria-hidden="true">/</li>
+            <li><Link to="/" className="inline-flex min-h-6 items-center hover:underline">Dashboard</Link></li><li aria-hidden="true">/</li>
+            <li><Link to="/players" className="inline-flex min-h-6 items-center hover:underline">Players</Link></li><li aria-hidden="true">/</li>
             <li aria-current="page" className="min-w-0 break-words text-on-surface">{displayName}</li>
           </ol>
         </nav>
