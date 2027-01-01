@@ -99,6 +99,7 @@ test.describe("Step 2I Player Profile redesign — themes, chart SVG stroke, wra
 
         await page.goto("/players/ba607b88");
         await expect(page.getByRole("heading", { level: 1, name: "Player Profile" })).toBeVisible();
+        await page.getByRole("button", { name: "Show opponent and venue statistics" }).click();
         await expect(page.getByText("M Chinnaswamy Stadium")).toBeVisible();
         await expect(
           page.getByRole("img", { name: /Line chart showing cumulative career runs/ }),

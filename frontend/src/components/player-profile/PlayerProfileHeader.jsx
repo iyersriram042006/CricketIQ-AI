@@ -1,79 +1,48 @@
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Badge, Card, PlayerAvatar } from "../ui";
-import { formatStat } from "../../utils/errors";
+import { Card, PlayerAvatar } from "../ui";
+import { formatNumber, formatStat } from "../../utils/errors";
 
-function PlayerProfileHeader({ career, playerId }) {
-  const displayName = formatStat(career?.player_name);
-  const displayId = formatStat(career?.player_id ?? playerId);
+function Availability({ label, section, active }) {
+  const status = section.loading ? "Loading" : section.error ? "Unavailable" : active ? "Recorded" : "No recorded activity";
+  return <span className="rounded-full border border-border-subtle bg-surface-low px-3 py-1 text-xs text-on-surface-variant">{label} · {status}</span>;
+}
 
+function PlayerProfileHeader({ batting, bowling, fielding, playerId }) {
+  const player = batting.data;
+  const displayName = formatStat(player?.player_name);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-        <Link
-          to="/players"
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-on-surface transition-colors duration-[var(--ciq-duration-state)] hover:bg-surface-low sm:min-h-9"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          <span>Back to Players</span>
+        <Link to="/players" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold text-on-surface hover:bg-surface-low sm:min-h-9">
+          <ArrowLeft size={14} aria-hidden="true" />Back to Players
         </Link>
-
         <nav aria-label="Breadcrumb" className="min-w-0 max-w-full">
           <ol className="flex min-w-0 list-none flex-wrap items-center gap-x-1.5 gap-y-1 p-0 font-mono text-xs text-muted">
-            <li className="inline-flex items-center">
-              <Link
-                to="/"
-                className="inline-flex min-h-7 items-center rounded-sm px-0.5 hover:text-primary hover:underline"
-              >
-                Dashboard
-              </Link>
-            </li>
-            <li aria-hidden="true" className="select-none">/</li>
-            <li className="inline-flex items-center">
-              <Link
-                to="/players"
-                className="inline-flex min-h-7 items-center rounded-sm px-0.5 hover:text-primary hover:underline"
-              >
-                Players
-              </Link>
-            </li>
-            <li aria-hidden="true" className="select-none">/</li>
-            <li
-              aria-current="page"
-              className="min-w-0 break-words font-medium text-on-surface"
-            >
-              {displayName}
-            </li>
+            <li><Link to="/" className="hover:underline">Dashboard</Link></li><li aria-hidden="true">/</li>
+            <li><Link to="/players" className="hover:underline">Players</Link></li><li aria-hidden="true">/</li>
+            <li aria-current="page" className="min-w-0 break-words text-on-surface">{displayName}</li>
           </ol>
         </nav>
       </div>
-
-      <h1 className="font-display text-3xl font-extrabold tracking-tight text-on-surface sm:text-4xl">
-        Player Profile
-      </h1>
-
-      <Card as="section" padding="lg" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
-          <PlayerAvatar name={career?.player_name} size="xl" decorative />
+      <h1 className="sr-only">Player Profile</h1>
+      <Card as="section" padding="lg" className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <PlayerAvatar name={player?.player_name} size="xl" decorative />
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                Player Dossier
-              </p>
-              <Badge variant="primary">Batting Profile</Badge>
-            </div>
-            <h2 className="mt-1 break-words font-display text-2xl font-extrabold tracking-tight text-on-surface sm:text-3xl">
-              {displayName}
-            </h2>
-            <p className="mt-1 font-mono text-xs text-muted sm:text-sm">
-              Player ID: {displayId}
-            </p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-primary">IPL career profile</p>
+            <h2 className="break-words font-display text-2xl font-extrabold tracking-tight text-on-surface sm:text-3xl">{displayName}</h2>
+            <p className="font-mono text-xs text-muted">Player ID: {formatStat(player?.player_id ?? playerId)}</p>
           </div>
         </div>
-
-        <p className="max-w-xs text-xs text-on-surface-variant sm:text-right sm:text-sm">
-          Historical batting record, season splits, opponents, and venue statistics. Bowling and fielding stats are not included on this view.
-        </p>
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="rounded-lg border border-border-subtle bg-surface-low px-4 py-2 text-sm text-on-surface-variant">Squad-listed matches <strong className="ml-2 font-mono text-xl text-on-surface">{formatNumber(player?.matches)}</strong></p>
+          <div className="flex flex-wrap gap-2" aria-label="Recorded activity">
+            <Availability label="Batting" section={batting} active={player?.innings > 0} />
+            <Availability label="Bowling" section={bowling} active={bowling.data?.matches_bowled > 0} />
+            <Availability label="Fielding" section={fielding} active={fielding.data?.involvements_total > 0} />
+          </div>
+        </div>
       </Card>
     </div>
   );

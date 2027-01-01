@@ -235,6 +235,17 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
       return fulfill(matches);
     }
 
+    if (pathname === "/players/ba607b88/batting/overview") return fulfill({
+      ...PLAYER_CAREER_FIXTURE, highest_score_not_out: true,
+    });
+    if (pathname === "/players/ba607b88/bowling/overview") return fulfill({
+      player_id: "ba607b88", player_name: "V Kohli", matches_bowled: 0,
+      wickets: 0, overs: "0.0", economy: null, best_bowling: null,
+    });
+    if (pathname === "/players/ba607b88/fielding/overview") return fulfill({
+      player_id: "ba607b88", player_name: "V Kohli", involvements_total: 12,
+      catches_total: 10, stumpings_total: 0, run_outs_total: 2,
+    });
     if (pathname === "/players/ba607b88/career") return fulfill(PLAYER_CAREER_FIXTURE);
     if (pathname === "/players/ba607b88/recent-innings") return fulfill(RECENT_INNINGS_FIXTURE);
     if (pathname === "/players/ba607b88/career-progression") {
