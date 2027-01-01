@@ -22,6 +22,7 @@ import {
   TOP_TEAMS_FIXTURE,
   VENUE_STATS_FIXTURE,
 } from "../../../src/test/fixtures.js";
+import { BATTING_OVERVIEW_FIXTURE, BOWLING_OVERVIEW_FIXTURE, FIELDING_OVERVIEW_FIXTURE, battingDetailFixture } from "../../../src/test/battingFixtures.js";
 
 export const MOCK_API_ORIGIN = "http://127.0.0.1:8000";
 export const APP_ORIGIN = "http://127.0.0.1:4173";
@@ -195,6 +196,9 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
 
     const { pathname, searchParams } = url;
 
+    const battingDetail = battingDetailFixture(pathname);
+    if (battingDetail) return fulfill(battingDetail.data, battingDetail.headers);
+
     if (pathname === "/analytics/dashboard") return fulfill(DASHBOARD_FIXTURE);
     if (pathname === "/analytics/top-batters") {
       const limit = Number(searchParams.get("limit") || "10");
@@ -235,17 +239,9 @@ export async function installMockApi(page, { handler = null, allowConsoleErrors 
       return fulfill(matches);
     }
 
-    if (pathname === "/players/ba607b88/batting/overview") return fulfill({
-      ...PLAYER_CAREER_FIXTURE, highest_score_not_out: true,
-    });
-    if (pathname === "/players/ba607b88/bowling/overview") return fulfill({
-      player_id: "ba607b88", player_name: "V Kohli", matches_bowled: 0,
-      wickets: 0, overs: "0.0", economy: null, best_bowling: null,
-    });
-    if (pathname === "/players/ba607b88/fielding/overview") return fulfill({
-      player_id: "ba607b88", player_name: "V Kohli", involvements_total: 12,
-      catches_total: 10, stumpings_total: 0, run_outs_total: 2,
-    });
+    if (pathname === "/players/ba607b88/batting/overview") return fulfill(BATTING_OVERVIEW_FIXTURE);
+    if (pathname === "/players/ba607b88/bowling/overview") return fulfill(BOWLING_OVERVIEW_FIXTURE);
+    if (pathname === "/players/ba607b88/fielding/overview") return fulfill(FIELDING_OVERVIEW_FIXTURE);
     if (pathname === "/players/ba607b88/career") return fulfill(PLAYER_CAREER_FIXTURE);
     if (pathname === "/players/ba607b88/recent-innings") return fulfill(RECENT_INNINGS_FIXTURE);
     if (pathname === "/players/ba607b88/career-progression") {

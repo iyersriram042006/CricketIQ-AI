@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import api from "../../services/api";
 import PlayerProfile from "../PlayerProfile";
+import { battingDetailFixture } from "../../test/battingFixtures";
 import { PLAYER_CAREER_FIXTURE, CAREER_PROGRESSION_FIXTURE, RECENT_INNINGS_FIXTURE, SEASON_STATS_FIXTURE, OPPONENTS_FIXTURE, VENUE_STATS_FIXTURE, createAxiosError, createDeferred } from "../../test/fixtures";
 import { buildCareerProgression } from "../../utils/playerProgression";
 
@@ -72,6 +73,8 @@ function mockEndpoints(overrides = {}) {
     counts[url] = (counts[url] ?? 0) + 1;
     signals[url] = config.signal;
     if (overrides[url]) return overrides[url](counts[url], config.signal);
+    const detail = battingDetailFixture(url);
+    if (detail) return Promise.resolve(detail);
     const id = decodeURIComponent(url.split("/")[2]);
     const data = url.endsWith("/batting/overview") ? { ...batting, player_id: id }
       : url.endsWith("/bowling/overview") ? { ...bowling, player_id: id }
@@ -168,7 +171,7 @@ describe("PlayerProfile analytics foundation", () => {
     expect(screen.getByRole("tab", { name: "Batting" })).toHaveAttribute("aria-selected", "true");
     await userEvent.click(screen.getByRole("button", { name: "Forward history" }));
     expect(screen.getByRole("tab", { name: "Form & Consistency" })).toHaveAttribute("aria-selected", "true");
-    expect(Object.keys(counts).every((url) => !/matchups|phases|form|\/innings$/.test(url))).toBe(true);
+    expect(Object.keys(counts).every((url) => !/matchups|phases|form|\/bowling\/|\/fielding\//.test(url) || /\/(bowling|fielding)\/overview$/.test(url))).toBe(true);
   });
   it("isolates bowling failures and retries while preserving zero and null", async () => {
     const { counts } = mockEndpoints({
